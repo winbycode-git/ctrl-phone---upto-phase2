@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">REPLOCK</string>
+    <string name="accessibility_service_label">REPLOCK App Guard</string>
+    <string name="accessibility_service_description">REPLOCK uses this optional accessibility service solely to detect when one of your selected restricted apps opens in the foreground so the REPLOCK lock screen can appear. REPLOCK never reads screen text, keystrokes, notifications, or personal information.</string>
+</resources>

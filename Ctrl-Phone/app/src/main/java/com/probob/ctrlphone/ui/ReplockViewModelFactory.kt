@@ -1,0 +1,69 @@
+package com.probob.ctrlphone.ui
+
+import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.probob.ctrlphone.AppContainer
+import com.probob.ctrlphone.ui.apps.AppSelectionViewModel
+import com.probob.ctrlphone.ui.home.HomeViewModel
+import com.probob.ctrlphone.ui.lock.LockViewModel
+import com.probob.ctrlphone.ui.onboarding.OnboardingViewModel
+import com.probob.ctrlphone.ui.settings.SettingsViewModel
+import com.probob.ctrlphone.ui.splash.SplashViewModel
+import com.probob.ctrlphone.ui.workout.SquatWorkoutViewModel
+
+class ReplockViewModelFactory(
+    private val application: Application,
+    private val container: AppContainer
+) : ViewModelProvider.Factory {
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        return when {
+            modelClass.isAssignableFrom(SplashViewModel::class.java) -> {
+                SplashViewModel(container.appBlockerRepository) as T
+            }
+            modelClass.isAssignableFrom(OnboardingViewModel::class.java) -> {
+                OnboardingViewModel(
+                    appBlockerRepository = container.appBlockerRepository,
+                    pointEconomyRepository = container.pointEconomyRepository
+                ) as T
+            }
+            modelClass.isAssignableFrom(HomeViewModel::class.java) -> {
+                HomeViewModel(
+                    application = application,
+                    pointEconomyRepository = container.pointEconomyRepository,
+                    appSelectionRepository = container.appSelectionRepository,
+                    appBlockerRepository = container.appBlockerRepository,
+                    appBlockerEngine = container.appBlockerEngine,
+                    permissionChecker = container.permissionChecker
+                ) as T
+            }
+            modelClass.isAssignableFrom(AppSelectionViewModel::class.java) -> {
+                AppSelectionViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(LockViewModel::class.java) -> {
+                LockViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(SettingsViewModel::class.java) -> {
+                SettingsViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(SquatWorkoutViewModel::class.java) -> {
+                SquatWorkoutViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}

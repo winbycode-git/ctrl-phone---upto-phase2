@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="replock_background">#FF090B0A</color>
+    <color name="replock_card">#FF121512</color>
+    <color name="replock_lime">#FFC6FF4A</color>
+    <color name="replock_mint">#FF8CFF75</color>
+    <color name="replock_text_primary">#FFF5F7F2</color>
+    <color name="replock_text_secondary">#FF929A90</color>
+    <color name="replock_border">#FF242A23</color>
+</resources>
