@@ -62,6 +62,34 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.CtrlPhone" />
 
+        <activity
+            android:name=".ui.workout.PushUpWorkoutActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.CtrlPhone" />
+
+        <activity
+            android:name=".ui.workout.PlankWorkoutActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.CtrlPhone" />
+
+        <activity
+            android:name=".ui.workout.JumpingJackWorkoutActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.CtrlPhone" />
+
+        <activity
+            android:name=".ui.workout.WorkoutSelectionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.CtrlPhone" />
+
         <service
             android:name=".service.blocking.ReplockAccessibilityService"
             android:exported="false"

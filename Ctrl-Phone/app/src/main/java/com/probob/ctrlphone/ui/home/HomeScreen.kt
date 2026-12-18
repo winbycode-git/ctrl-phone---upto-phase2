@@ -380,7 +380,7 @@ private fun PointsOverviewCard(
                     )
                     Text(
                         text = if (pointsEarnedToday == 0L) {
-                            "Complete squats to earn ${EconomyConfig.POINTS_PER_SQUAT_REP} pts per rep"
+                            "Complete squats, push-ups, planks, or jumping jacks to earn points"
                         } else {
                             "Daily movement target $pct% complete"
                         },
@@ -659,7 +659,7 @@ private fun QuickActionsSection(
             )
             QuickActionTile(
                 title = "Workout",
-                subtitle = "Squats AI",
+                subtitle = "AI Reps",
                 icon = ReplockIcons.ActivityPulse,
                 highlight = true,
                 onClick = onOpenWorkout,

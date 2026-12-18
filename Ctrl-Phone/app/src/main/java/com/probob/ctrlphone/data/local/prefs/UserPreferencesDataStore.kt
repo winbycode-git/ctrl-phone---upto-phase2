@@ -26,6 +26,7 @@ class UserPreferencesDataStore(context: Context) {
 
     private object Keys {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val PUSH_UP_SETUP_COMPLETED = booleanPreferencesKey("push_up_setup_completed")
         val BLOCKING_ENABLED = booleanPreferencesKey("blocking_enabled")
         val BLOCKING_METHOD = stringPreferencesKey("preferred_blocking_method")
         val EMERGENCY_PAUSE_UNTIL = longPreferencesKey("emergency_pause_until_epoch_ms")
@@ -47,6 +48,12 @@ class UserPreferencesDataStore(context: Context) {
     suspend fun setOnboardingCompleted(completed: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_COMPLETED] = completed
+        }
+    }
+
+    suspend fun setPushUpSetupCompleted(completed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.PUSH_UP_SETUP_COMPLETED] = completed
         }
     }
 
@@ -87,6 +94,7 @@ class UserPreferencesDataStore(context: Context) {
         val pauseUntil = prefs[Keys.EMERGENCY_PAUSE_UNTIL]?.takeIf { it > 0L }
         return UserPreferences(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            pushUpSetupCompleted = prefs[Keys.PUSH_UP_SETUP_COMPLETED] ?: false,
             blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
             preferredBlockingMethod = method,
             emergencyPauseUntilEpochMs = pauseUntil,

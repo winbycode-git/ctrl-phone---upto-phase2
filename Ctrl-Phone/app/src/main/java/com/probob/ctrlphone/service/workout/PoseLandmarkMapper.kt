@@ -34,12 +34,16 @@ object PoseLandmarkMapper {
             imageHeight = uprightHeight,
             leftShoulder = mapLandmark(PoseLandmark.LEFT_SHOULDER),
             rightShoulder = mapLandmark(PoseLandmark.RIGHT_SHOULDER),
+            leftElbow = mapLandmark(PoseLandmark.LEFT_ELBOW),
+            rightElbow = mapLandmark(PoseLandmark.RIGHT_ELBOW),
+            leftWrist = mapLandmark(PoseLandmark.LEFT_WRIST),
+            rightWrist = mapLandmark(PoseLandmark.RIGHT_WRIST),
             leftHip = mapLandmark(PoseLandmark.LEFT_HIP),
             rightHip = mapLandmark(PoseLandmark.RIGHT_HIP),
             leftKnee = mapLandmark(PoseLandmark.LEFT_KNEE),
             rightKnee = mapLandmark(PoseLandmark.RIGHT_KNEE),
             leftAnkle = mapLandmark(PoseLandmark.LEFT_ANKLE),
-            rightAnkle = mapLandmark(PoseLandmark.RIGHT_ANKLE)
+            rightAnkle = mapLandmark(PoseLandmark.RIGHT_ANKLE),
         )
     }
 }

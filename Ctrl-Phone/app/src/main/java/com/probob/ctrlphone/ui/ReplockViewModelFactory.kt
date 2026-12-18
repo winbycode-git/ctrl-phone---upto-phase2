@@ -10,7 +10,11 @@ import com.probob.ctrlphone.ui.lock.LockViewModel
 import com.probob.ctrlphone.ui.onboarding.OnboardingViewModel
 import com.probob.ctrlphone.ui.settings.SettingsViewModel
 import com.probob.ctrlphone.ui.splash.SplashViewModel
+import com.probob.ctrlphone.ui.workout.JumpingJackWorkoutViewModel
+import com.probob.ctrlphone.ui.workout.PlankWorkoutViewModel
+import com.probob.ctrlphone.ui.workout.PushUpWorkoutViewModel
 import com.probob.ctrlphone.ui.workout.SquatWorkoutViewModel
+import com.probob.ctrlphone.ui.workout.WorkoutSelectionViewModel
 
 class ReplockViewModelFactory(
     private val application: Application,
@@ -57,8 +61,32 @@ class ReplockViewModelFactory(
                     container = container
                 ) as T
             }
+            modelClass.isAssignableFrom(WorkoutSelectionViewModel::class.java) -> {
+                WorkoutSelectionViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
             modelClass.isAssignableFrom(SquatWorkoutViewModel::class.java) -> {
                 SquatWorkoutViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(PushUpWorkoutViewModel::class.java) -> {
+                PushUpWorkoutViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(PlankWorkoutViewModel::class.java) -> {
+                PlankWorkoutViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(JumpingJackWorkoutViewModel::class.java) -> {
+                JumpingJackWorkoutViewModel(
                     application = application,
                     container = container
                 ) as T

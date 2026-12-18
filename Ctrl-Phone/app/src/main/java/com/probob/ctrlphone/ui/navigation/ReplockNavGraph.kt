@@ -38,9 +38,18 @@ import com.probob.ctrlphone.ui.settings.SettingsScreen
 import com.probob.ctrlphone.ui.settings.SettingsViewModel
 import com.probob.ctrlphone.ui.splash.SplashScreen
 import com.probob.ctrlphone.ui.splash.SplashViewModel
+import com.probob.ctrlphone.domain.exercise.ExerciseType
 import com.probob.ctrlphone.ui.theme.ReplockColors
+import com.probob.ctrlphone.ui.workout.JumpingJackWorkoutScreen
+import com.probob.ctrlphone.ui.workout.JumpingJackWorkoutViewModel
+import com.probob.ctrlphone.ui.workout.PlankWorkoutScreen
+import com.probob.ctrlphone.ui.workout.PlankWorkoutViewModel
+import com.probob.ctrlphone.ui.workout.PushUpWorkoutScreen
+import com.probob.ctrlphone.ui.workout.PushUpWorkoutViewModel
 import com.probob.ctrlphone.ui.workout.SquatWorkoutScreen
 import com.probob.ctrlphone.ui.workout.SquatWorkoutViewModel
+import com.probob.ctrlphone.ui.workout.WorkoutSelectionScreen
+import com.probob.ctrlphone.ui.workout.WorkoutSelectionViewModel
 
 object ReplockRoutes {
     const val SPLASH = "splash"
@@ -48,7 +57,11 @@ object ReplockRoutes {
     const val HOME = "home"
     const val APPS = "apps"
     const val SETTINGS = "settings"
+    const val WORKOUT_SELECTION = "workout_selection"
     const val WORKOUT = "workout_squat"
+    const val WORKOUT_PUSH_UP = "workout_push_up"
+    const val WORKOUT_PLANK = "workout_plank"
+    const val WORKOUT_JUMPING_JACK = "workout_jumping_jack"
     const val LOCK_PREVIEW_PATTERN = "lock_preview?pkg={pkg}&name={name}"
 
     fun lockPreview(packageName: String, appName: String): String {
@@ -144,7 +157,7 @@ fun ReplockAppRoot() {
                         onNavigateToApps = { navigateTopLevel(ReplockRoutes.APPS) },
                         onNavigateToSettings = { navigateTopLevel(ReplockRoutes.SETTINGS) },
                         onNavigateToWorkout = {
-                            navController.navigate(ReplockRoutes.WORKOUT) {
+                            navController.navigate(ReplockRoutes.WORKOUT_SELECTION) {
                                 launchSingleTop = true
                             }
                         }
@@ -196,7 +209,7 @@ fun ReplockAppRoot() {
                         viewModel = vm,
                         isPreviewMode = true,
                         onStartWorkout = {
-                            navController.navigate(ReplockRoutes.WORKOUT) {
+                            navController.navigate(ReplockRoutes.WORKOUT_SELECTION) {
                                 launchSingleTop = true
                             }
                         },
@@ -205,12 +218,87 @@ fun ReplockAppRoot() {
                     )
                 }
 
+                composable(ReplockRoutes.WORKOUT_SELECTION) {
+                    val vm: WorkoutSelectionViewModel = viewModel(factory = factory)
+                    WorkoutSelectionScreen(
+                        viewModel = vm,
+                        onSelectExercise = { type ->
+                            when (type) {
+                                ExerciseType.SQUAT -> {
+                                    navController.navigate(ReplockRoutes.WORKOUT) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                ExerciseType.PUSH_UP -> {
+                                    navController.navigate(ReplockRoutes.WORKOUT_PUSH_UP) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                ExerciseType.PLANK -> {
+                                    navController.navigate(ReplockRoutes.WORKOUT_PLANK) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                ExerciseType.JUMPING_JACK -> {
+                                    navController.navigate(ReplockRoutes.WORKOUT_JUMPING_JACK) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
                 composable(ReplockRoutes.WORKOUT) {
                     val vm: SquatWorkoutViewModel = viewModel(factory = factory)
                     SquatWorkoutScreen(
                         viewModel = vm,
                         returnButtonLabel = "Return to Home",
-                        onExit = { navController.popBackStack() }
+                        onExit = {
+                            if (!navController.popBackStack(ReplockRoutes.HOME, inclusive = false)) {
+                                navController.popBackStack()
+                            }
+                        }
+                    )
+                }
+
+                composable(ReplockRoutes.WORKOUT_PUSH_UP) {
+                    val vm: PushUpWorkoutViewModel = viewModel(factory = factory)
+                    PushUpWorkoutScreen(
+                        viewModel = vm,
+                        returnButtonLabel = "Return to Dashboard",
+                        onExit = {
+                            if (!navController.popBackStack(ReplockRoutes.HOME, inclusive = false)) {
+                                navController.popBackStack()
+                            }
+                        }
+                    )
+                }
+
+                composable(ReplockRoutes.WORKOUT_PLANK) {
+                    val vm: PlankWorkoutViewModel = viewModel(factory = factory)
+                    PlankWorkoutScreen(
+                        viewModel = vm,
+                        returnButtonLabel = "Return to Dashboard",
+                        onExit = {
+                            if (!navController.popBackStack(ReplockRoutes.HOME, inclusive = false)) {
+                                navController.popBackStack()
+                            }
+                        }
+                    )
+                }
+
+                composable(ReplockRoutes.WORKOUT_JUMPING_JACK) {
+                    val vm: JumpingJackWorkoutViewModel = viewModel(factory = factory)
+                    JumpingJackWorkoutScreen(
+                        viewModel = vm,
+                        returnButtonLabel = "Return to Dashboard",
+                        onExit = {
+                            if (!navController.popBackStack(ReplockRoutes.HOME, inclusive = false)) {
+                                navController.popBackStack()
+                            }
+                        }
                     )
                 }
             }

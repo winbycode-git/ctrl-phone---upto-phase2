@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.probob.ctrlphone.domain.exercise.ExerciseType
 import com.probob.ctrlphone.domain.workout.NormalizedPoint
 import com.probob.ctrlphone.domain.workout.NormalizedPoseSkeleton
 import com.probob.ctrlphone.domain.workout.PoseFrame
@@ -41,7 +42,32 @@ fun SquatCameraViewport(
     frameHeight: Int,
     onPoseFrame: (PoseFrame) -> Unit,
     onCameraError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+) {
+    PoseCameraViewport(
+        exerciseType = ExerciseType.SQUAT,
+        useFrontCamera = useFrontCamera,
+        isAnalysisPaused = isAnalysisPaused,
+        skeleton = skeleton,
+        frameWidth = frameWidth,
+        frameHeight = frameHeight,
+        onPoseFrame = onPoseFrame,
+        onCameraError = onCameraError,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun PoseCameraViewport(
+    exerciseType: ExerciseType,
+    useFrontCamera: Boolean,
+    isAnalysisPaused: Boolean,
+    skeleton: NormalizedPoseSkeleton?,
+    frameWidth: Int,
+    frameHeight: Int,
+    onPoseFrame: (PoseFrame) -> Unit,
+    onCameraError: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -62,7 +88,7 @@ fun SquatCameraViewport(
         SquatPoseAnalyzer(
             isPausedProvider = { currentPaused },
             onPoseFrame = { frame -> currentOnPoseFrame(frame) },
-            onAnalysisError = { /* Keep stream resilient across transient single-frame failures */ }
+            onAnalysisError = { /* Keep stream resilient across transient single-frame failures */ },
         )
     }
 
@@ -154,6 +180,7 @@ fun SquatCameraViewport(
 
         if (skeleton != null && frameWidth > 0 && frameHeight > 0) {
             PoseSkeletonOverlay(
+                exerciseType = exerciseType,
                 skeleton = skeleton,
                 sourceWidth = frameWidth,
                 sourceHeight = frameHeight,
@@ -166,11 +193,12 @@ fun SquatCameraViewport(
 
 @Composable
 private fun PoseSkeletonOverlay(
+    exerciseType: ExerciseType,
     skeleton: NormalizedPoseSkeleton,
     sourceWidth: Int,
     sourceHeight: Int,
     mirrorHorizontally: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
         val srcW = sourceWidth.toFloat().coerceAtLeast(1f)
@@ -192,6 +220,10 @@ private fun PoseSkeletonOverlay(
 
         val ls = toOffset(skeleton.leftShoulder)
         val rs = toOffset(skeleton.rightShoulder)
+        val le = toOffset(skeleton.leftElbow)
+        val re = toOffset(skeleton.rightElbow)
+        val lw = toOffset(skeleton.leftWrist)
+        val rw = toOffset(skeleton.rightWrist)
         val lh = toOffset(skeleton.leftHip)
         val rh = toOffset(skeleton.rightHip)
         val lk = toOffset(skeleton.leftKnee)
@@ -215,16 +247,40 @@ private fun PoseSkeletonOverlay(
             }
         }
 
+        val highlightArms = exerciseType == ExerciseType.PUSH_UP ||
+            exerciseType == ExerciseType.JUMPING_JACK
+        val highlightLegs = exerciseType == ExerciseType.SQUAT ||
+            exerciseType == ExerciseType.PLANK ||
+            exerciseType == ExerciseType.JUMPING_JACK
+        val highlightTorsoLine = exerciseType == ExerciseType.PLANK
+
+        // Torso & shoulders
         connect(ls, rs)
         connect(lh, rh)
-        connect(ls, lh)
-        connect(rs, rh)
-        connect(lh, lk, primary = true)
-        connect(lk, la, primary = true)
-        connect(rh, rk, primary = true)
-        connect(rk, ra, primary = true)
+        connect(ls, lh, primary = highlightTorsoLine)
+        connect(rs, rh, primary = highlightTorsoLine)
 
-        listOfNotNull(ls, rs, lh, rh, lk, rk, la, ra).forEach { joint ->
+        // Arms
+        connect(ls, le, primary = highlightArms)
+        connect(le, lw, primary = highlightArms)
+        connect(rs, re, primary = highlightArms)
+        connect(re, rw, primary = highlightArms)
+
+        // Legs (if knees aren't detected in side view, draw hip->ankle alignment line for plank/push-up)
+        if (lk != null) {
+            connect(lh, lk, primary = highlightLegs)
+            connect(lk, la, primary = highlightLegs)
+        } else if (exerciseType == ExerciseType.PUSH_UP || exerciseType == ExerciseType.PLANK) {
+            connect(lh, la, primary = highlightTorsoLine)
+        }
+        if (rk != null) {
+            connect(rh, rk, primary = highlightLegs)
+            connect(rk, ra, primary = highlightLegs)
+        } else if (exerciseType == ExerciseType.PUSH_UP || exerciseType == ExerciseType.PLANK) {
+            connect(rh, ra, primary = highlightTorsoLine)
+        }
+
+        listOfNotNull(ls, rs, le, re, lw, rw, lh, rh, lk, rk, la, ra).forEach { joint ->
             drawCircle(
                 color = ReplockColors.Background,
                 radius = 9f,

@@ -37,6 +37,24 @@ object EconomyConfig {
     /** Visual progress target per squat set in the workout HUD. */
     const val SQUAT_SESSION_TARGET_REPS: Int = 10
 
+    /** Points earned per verified valid push-up repetition (1 push-up = 10 pts = 1 min). */
+    const val POINTS_PER_PUSH_UP_REP: Long = 10L
+
+    /** Visual progress target per push-up set in the workout HUD. */
+    const val PUSH_UP_SESSION_TARGET_REPS: Int = 10
+
+    /** Points earned per verified valid plank hold second (10s = 10 pts = 1 min). */
+    const val POINTS_PER_PLANK_SECOND: Long = 1L
+
+    /** Visual progress target per plank hold in seconds. */
+    const val PLANK_SESSION_TARGET_SECONDS: Int = 60
+
+    /** Points earned per verified valid jumping jack repetition (5 jacks = 10 pts = 1 min). */
+    const val POINTS_PER_JUMPING_JACK_REP: Long = 2L
+
+    /** Visual progress target per jumping jack set in the workout HUD. */
+    const val JUMPING_JACK_SESSION_TARGET_REPS: Int = 20
+
     /** Realistic Phase 1 empty-state starter values. */
     const val INITIAL_POINTS: Long = 0L
     const val INITIAL_SCREEN_TIME_MINUTES: Int = 0
