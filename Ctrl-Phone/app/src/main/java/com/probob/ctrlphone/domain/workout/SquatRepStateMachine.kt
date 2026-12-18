@@ -153,7 +153,7 @@ class SquatRepStateMachine(
                     hipDropNormalized >= config.minHipDropNormalized
                 ) {
                     bottomConsecutiveFrames += 1
-                    if (bottomConsecutiveFrames >= config.minConsecutiveFramesForBottom) {
+                    if (bottomConsecutiveFrames >= config.minBottomFrames) {
                         phase = SquatPhase.BOTTOM_POSITION
                         bottomConfirmed = true
                         setTransientCue("Good form! Drive up.", nowMs, 1_200L)
