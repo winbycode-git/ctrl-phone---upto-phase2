@@ -355,6 +355,24 @@ object ReplockIcons {
         }
     }
 
+    val Info: ImageVector by lazy {
+        strokeIcon("ReplockInfo") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 3f)
+                arcTo(9f, 9f, 0f, true, true, 11.99f, 3f)
+                moveTo(12f, 11f)
+                verticalLineTo(16.5f)
+                moveTo(12f, 7.6f)
+                verticalLineTo(7.8f)
+            }
+        }
+    }
+
     private inline fun strokeIcon(
         name: String,
         block: ImageVector.Builder.() -> Unit

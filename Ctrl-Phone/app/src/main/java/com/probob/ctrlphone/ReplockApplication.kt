@@ -6,6 +6,7 @@ import com.probob.ctrlphone.data.local.prefs.UserPreferencesDataStore
 import com.probob.ctrlphone.data.repository.AppBlockerRepository
 import com.probob.ctrlphone.data.repository.AppSelectionRepository
 import com.probob.ctrlphone.data.repository.PointEconomyRepository
+import com.probob.ctrlphone.data.repository.WorkoutRepository
 import com.probob.ctrlphone.service.blocking.AppBlockerEngine
 import com.probob.ctrlphone.service.blocking.BlockingGuardianService
 import com.probob.ctrlphone.service.blocking.PermissionChecker
@@ -29,6 +30,10 @@ class AppContainer(application: Application) {
 
     val pointEconomyRepository: PointEconomyRepository by lazy {
         PointEconomyRepository(database = database)
+    }
+
+    val workoutRepository: WorkoutRepository by lazy {
+        WorkoutRepository(pointEconomyRepository = pointEconomyRepository)
     }
 
     val appSelectionRepository: AppSelectionRepository by lazy {

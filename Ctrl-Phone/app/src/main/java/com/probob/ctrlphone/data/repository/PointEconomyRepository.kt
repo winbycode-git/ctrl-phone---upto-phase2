@@ -327,7 +327,29 @@ class PointEconomyRepository(
         validReps: Int,
         durationSeconds: Int,
         startedAtEpochMs: Long,
-        completedAtEpochMs: Long
+        completedAtEpochMs: Long,
+    ): EconomyResult<CompletedWorkoutSummary> {
+        return recordCompletedWorkout(
+            exerciseType = ExerciseType.SQUAT,
+            sessionKey = sessionKey,
+            validReps = validReps,
+            durationSeconds = durationSeconds,
+            startedAtEpochMs = startedAtEpochMs,
+            completedAtEpochMs = completedAtEpochMs,
+        )
+    }
+
+    /**
+     * Persists any completed camera-verified workout and atomically credits points using
+     * the centralized EconomyConfig conversion rate. Prevents duplicate submissions via [sessionKey].
+     */
+    suspend fun recordCompletedWorkout(
+        exerciseType: ExerciseType,
+        sessionKey: String,
+        validReps: Int,
+        durationSeconds: Int,
+        startedAtEpochMs: Long,
+        completedAtEpochMs: Long,
     ): EconomyResult<CompletedWorkoutSummary> {
         if (sessionKey.isBlank() || validReps <= 0 || durationSeconds < 0) {
             return EconomyResult.InvalidInput("Completed workout must contain valid positive repetitions")
@@ -340,9 +362,9 @@ class PointEconomyRepository(
             return EconomyResult.InvalidInput("Workout session timestamps failed validation")
         }
 
-        val pointsEarned = PointEconomyCalculator.pointsForSquats(validReps)
+        val pointsEarned = PointEconomyCalculator.pointsForExercise(exerciseType, validReps)
         if (pointsEarned <= 0L) {
-            return EconomyResult.InvalidInput("Computed squat points must be positive")
+            return EconomyResult.InvalidInput("Computed ${exerciseType.displayName.lowercase()} points must be positive")
         }
 
         return try {
@@ -356,7 +378,7 @@ class PointEconomyRepository(
                 val current = getOrCreateBalanceLocked(nowMs)
                 val updatedBalance = current.copy(
                     availablePoints = current.availablePoints + pointsEarned,
-                    updatedAtEpochMs = nowMs
+                    updatedAtEpochMs = nowMs,
                 )
                 balanceDao.upsert(updatedBalance)
 
@@ -365,7 +387,7 @@ class PointEconomyRepository(
                 dailyProgressDao.upsert(
                     today.copy(
                         earnedPoints = today.earnedPoints + pointsEarned,
-                        updatedAtEpochMs = nowMs
+                        updatedAtEpochMs = nowMs,
                     )
                 )
 
@@ -373,12 +395,12 @@ class PointEconomyRepository(
 
                 val entity = WorkoutSessionEntity(
                     sessionKey = sessionKey,
-                    exerciseType = ExerciseType.SQUAT,
+                    exerciseType = exerciseType,
                     validReps = validReps,
                     pointsEarned = pointsEarned,
                     durationSeconds = durationSeconds,
                     startedAtEpochMs = startedAtEpochMs,
-                    completedAtEpochMs = completedAtEpochMs
+                    completedAtEpochMs = completedAtEpochMs,
                 )
                 val insertedId = workoutSessionDao.insert(entity)
 
@@ -388,20 +410,23 @@ class PointEconomyRepository(
                         type = TransactionType.EARN_WORKOUT,
                         pointsDelta = pointsEarned,
                         minutesDelta = 0,
-                        description = "${ExerciseType.SQUAT.displayName}: $validReps reps",
-                        createdAtEpochMs = completedAtEpochMs
+                        description = "${exerciseType.displayName}: $validReps ${exerciseType.unitLabel}",
+                        createdAtEpochMs = completedAtEpochMs,
                     )
                 )
 
                 EconomyResult.Success(
                     CompletedWorkoutSummary(
                         session = entity.copy(id = insertedId),
-                        updatedBalance = updatedBalance
+                        updatedBalance = updatedBalance,
                     )
                 )
             }
         } catch (t: Throwable) {
-            EconomyResult.StorageError("Failed to save completed squat workout", t)
+            EconomyResult.StorageError(
+                "Failed to save completed ${exerciseType.displayName.lowercase()} workout",
+                t,
+            )
         }
     }
 

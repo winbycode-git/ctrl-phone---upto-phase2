@@ -13,12 +13,16 @@ data class PoseFrame(
     val imageHeight: Int,
     val leftShoulder: BodyPoint2D? = null,
     val rightShoulder: BodyPoint2D? = null,
+    val leftElbow: BodyPoint2D? = null,
+    val rightElbow: BodyPoint2D? = null,
+    val leftWrist: BodyPoint2D? = null,
+    val rightWrist: BodyPoint2D? = null,
     val leftHip: BodyPoint2D? = null,
     val rightHip: BodyPoint2D? = null,
     val leftKnee: BodyPoint2D? = null,
     val rightKnee: BodyPoint2D? = null,
     val leftAnkle: BodyPoint2D? = null,
-    val rightAnkle: BodyPoint2D? = null
+    val rightAnkle: BodyPoint2D? = null,
 )
 
 enum class SquatPhase(val label: String) {
@@ -46,12 +50,16 @@ data class NormalizedPoint(
 data class NormalizedPoseSkeleton(
     val leftShoulder: NormalizedPoint? = null,
     val rightShoulder: NormalizedPoint? = null,
+    val leftElbow: NormalizedPoint? = null,
+    val rightElbow: NormalizedPoint? = null,
+    val leftWrist: NormalizedPoint? = null,
+    val rightWrist: NormalizedPoint? = null,
     val leftHip: NormalizedPoint? = null,
     val rightHip: NormalizedPoint? = null,
     val leftKnee: NormalizedPoint? = null,
     val rightKnee: NormalizedPoint? = null,
     val leftAnkle: NormalizedPoint? = null,
-    val rightAnkle: NormalizedPoint? = null
+    val rightAnkle: NormalizedPoint? = null,
 )
 
 data class SquatDetectionSnapshot(

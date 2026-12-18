@@ -12,7 +12,7 @@ import com.probob.ctrlphone.ReplockApplication
 import com.probob.ctrlphone.service.blocking.LockScreenLauncher
 import com.probob.ctrlphone.ui.ReplockViewModelFactory
 import com.probob.ctrlphone.ui.theme.CtrlPhoneTheme
-import com.probob.ctrlphone.ui.workout.SquatWorkoutActivity
+import com.probob.ctrlphone.ui.workout.WorkoutSelectionActivity
 import kotlinx.coroutines.launch
 
 class LockScreenActivity : ComponentActivity() {
@@ -45,7 +45,7 @@ class LockScreenActivity : ComponentActivity() {
                     viewModel = viewModel,
                     isPreviewMode = false,
                     onStartWorkout = {
-                        startActivity(SquatWorkoutActivity.createIntent(this, currentAppName))
+                        startActivity(WorkoutSelectionActivity.createIntent(this, currentAppName))
                     },
                     onReturnHome = { navigateToDeviceHome() },
                     onUnlocked = { unlockedPkg -> openUnlockedPackage(unlockedPkg) }
