@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,6 +32,14 @@ class UserPreferencesDataStore(context: Context) {
         val BLOCKING_METHOD = stringPreferencesKey("preferred_blocking_method")
         val EMERGENCY_PAUSE_UNTIL = longPreferencesKey("emergency_pause_until_epoch_ms")
         val LAST_EVALUATED_DAY = stringPreferencesKey("last_evaluated_day_key")
+
+        val COMMITMENT_REMINDERS_ENABLED = booleanPreferencesKey("commitment_reminders_enabled")
+        val COMMITMENT_DAILY_REMINDER = booleanPreferencesKey("commitment_daily_reminder")
+        val COMMITMENT_MILESTONE_REMINDER = booleanPreferencesKey("commitment_milestone_reminder")
+        val COMMITMENT_COMPLETION_REMINDER = booleanPreferencesKey("commitment_completion_reminder")
+        val COMMITMENT_RENEWAL_REMINDER = booleanPreferencesKey("commitment_renewal_reminder")
+        val COMMITMENT_REMINDER_HOUR = intPreferencesKey("commitment_reminder_hour")
+        val COMMITMENT_REMINDER_MINUTE = intPreferencesKey("commitment_reminder_minute")
     }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -88,6 +97,33 @@ class UserPreferencesDataStore(context: Context) {
         }
     }
 
+    suspend fun setCommitmentRemindersEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.COMMITMENT_REMINDERS_ENABLED] = enabled }
+    }
+
+    suspend fun setCommitmentDailyReminderEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.COMMITMENT_DAILY_REMINDER] = enabled }
+    }
+
+    suspend fun setCommitmentMilestoneReminderEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.COMMITMENT_MILESTONE_REMINDER] = enabled }
+    }
+
+    suspend fun setCommitmentCompletionReminderEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.COMMITMENT_COMPLETION_REMINDER] = enabled }
+    }
+
+    suspend fun setCommitmentRenewalReminderEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.COMMITMENT_RENEWAL_REMINDER] = enabled }
+    }
+
+    suspend fun setCommitmentReminderTime(hour: Int, minute: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.COMMITMENT_REMINDER_HOUR] = hour.coerceIn(0, 23)
+            prefs[Keys.COMMITMENT_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
     private fun mapPreferences(prefs: Preferences): UserPreferences {
         val methodName = prefs[Keys.BLOCKING_METHOD]
         val method = BlockingMethod.entries.firstOrNull { it.name == methodName } ?: BlockingMethod.AUTO
@@ -98,7 +134,14 @@ class UserPreferencesDataStore(context: Context) {
             blockingEnabled = prefs[Keys.BLOCKING_ENABLED] ?: true,
             preferredBlockingMethod = method,
             emergencyPauseUntilEpochMs = pauseUntil,
-            lastEvaluatedDayKey = prefs[Keys.LAST_EVALUATED_DAY]
+            lastEvaluatedDayKey = prefs[Keys.LAST_EVALUATED_DAY],
+            commitmentRemindersEnabled = prefs[Keys.COMMITMENT_REMINDERS_ENABLED] ?: false,
+            commitmentDailyReminderEnabled = prefs[Keys.COMMITMENT_DAILY_REMINDER] ?: true,
+            commitmentMilestoneReminderEnabled = prefs[Keys.COMMITMENT_MILESTONE_REMINDER] ?: true,
+            commitmentCompletionReminderEnabled = prefs[Keys.COMMITMENT_COMPLETION_REMINDER] ?: true,
+            commitmentRenewalReminderEnabled = prefs[Keys.COMMITMENT_RENEWAL_REMINDER] ?: true,
+            commitmentReminderHour = (prefs[Keys.COMMITMENT_REMINDER_HOUR] ?: 20).coerceIn(0, 23),
+            commitmentReminderMinute = (prefs[Keys.COMMITMENT_REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
         )
     }
 }

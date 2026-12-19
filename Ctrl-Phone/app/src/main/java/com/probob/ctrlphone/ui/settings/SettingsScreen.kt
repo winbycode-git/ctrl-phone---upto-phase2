@@ -61,7 +61,8 @@ import com.probob.ctrlphone.ui.theme.ReplockTextStyles
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onPreviewLockScreen: () -> Unit,
-    onOpenEconomySettings: () -> Unit = {}
+    onOpenEconomySettings: () -> Unit = {},
+    onOpenCommitment: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -347,20 +348,14 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (state.commitment.status == CommitmentStatus.NOT_STARTED) {
-                        ReplockSecondaryButton(
-                            text = "Start 30-Day Challenge",
-                            accentTint = ReplockColors.PrimaryAccent,
-                            onClick = viewModel::startCommitment,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        ReplockSecondaryButton(
-                            text = "Reset Challenge",
-                            onClick = viewModel::resetCommitment,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    ReplockSecondaryButton(
+                        text = if (state.commitment.status == CommitmentStatus.NOT_STARTED ||
+                            state.commitment.status == CommitmentStatus.EXITED
+                        ) "30-Day Plan" else "Manage Plan",
+                        accentTint = ReplockColors.PrimaryAccent,
+                        onClick = onOpenCommitment,
+                        modifier = Modifier.weight(1f)
+                    )
 
                     ReplockSecondaryButton(
                         text = "Preview Lock",

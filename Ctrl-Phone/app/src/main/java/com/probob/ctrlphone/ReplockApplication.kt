@@ -3,6 +3,7 @@ package com.probob.ctrlphone
 import android.app.Application
 import com.probob.ctrlphone.data.local.db.ReplockDatabase
 import com.probob.ctrlphone.data.local.prefs.UserPreferencesDataStore
+import com.probob.ctrlphone.data.repository.AnalyticsRepository
 import com.probob.ctrlphone.data.repository.AppBlockerRepository
 import com.probob.ctrlphone.data.repository.AppSelectionRepository
 import com.probob.ctrlphone.data.repository.PointEconomyRepository
@@ -34,6 +35,10 @@ class AppContainer(application: Application) {
 
     val workoutRepository: WorkoutRepository by lazy {
         WorkoutRepository(pointEconomyRepository = pointEconomyRepository)
+    }
+
+    val analyticsRepository: AnalyticsRepository by lazy {
+        AnalyticsRepository(database = database)
     }
 
     val appSelectionRepository: AppSelectionRepository by lazy {

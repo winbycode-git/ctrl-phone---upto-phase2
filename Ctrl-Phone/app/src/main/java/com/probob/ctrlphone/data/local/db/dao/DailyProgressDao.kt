@@ -21,4 +21,13 @@ interface DailyProgressDao {
 
     @Query("SELECT * FROM daily_progress ORDER BY dayKey DESC LIMIT :limit")
     fun observeRecentDays(limit: Int): Flow<List<DailyProgressEntity>>
+
+    @Query("SELECT * FROM daily_progress WHERE dayKey >= :startDayKey AND dayKey <= :endDayKey ORDER BY dayKey ASC")
+    fun observeDaysInRange(startDayKey: String, endDayKey: String): Flow<List<DailyProgressEntity>>
+
+    @Query("SELECT dayKey FROM daily_progress WHERE earnedPoints > 0 ORDER BY dayKey ASC")
+    fun observeActiveDayKeys(): Flow<List<String>>
+
+    @Query("SELECT COALESCE(MAX(earnedPoints), 0) FROM daily_progress WHERE earnedPoints > 0")
+    fun observeHighestDailyPoints(): Flow<Long>
 }

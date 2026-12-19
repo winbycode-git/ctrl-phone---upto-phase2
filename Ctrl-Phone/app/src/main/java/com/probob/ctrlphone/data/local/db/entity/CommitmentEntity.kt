@@ -14,7 +14,18 @@ data class CommitmentEntity(
     val currentStreakDays: Int = 0,
     val completedDays: Int = 0,
     val lastActiveDayKey: String? = null,
-    val status: CommitmentStatus = CommitmentStatus.NOT_STARTED
+    val status: CommitmentStatus = CommitmentStatus.NOT_STARTED,
+    val endDateEpochMs: Long? = null,
+    val startDayKey: String? = null,
+    val endDayKey: String? = null,
+    val zoneId: String = "",
+    val cycleNumber: Int = 0,
+    val missedDays: Int = 0,
+    val renewalDecision: String? = null,
+    val completedAtEpochMs: Long? = null,
+    val exitedAtEpochMs: Long? = null,
+    val lastMilestoneNotified: Int = 0,
+    val lastCompletionNotifiedCycle: Int = 0,
 ) {
     companion object {
         const val SINGLETON_ID = 1

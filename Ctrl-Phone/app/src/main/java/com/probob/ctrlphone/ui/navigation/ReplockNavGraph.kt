@@ -23,8 +23,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.probob.ctrlphone.ReplockApplication
 import com.probob.ctrlphone.ui.ReplockViewModelFactory
+import com.probob.ctrlphone.ui.analytics.AnalyticsViewModel
+import com.probob.ctrlphone.ui.analytics.StatisticsDashboardScreen
+import com.probob.ctrlphone.ui.analytics.WorkoutHistoryScreen
 import com.probob.ctrlphone.ui.apps.AppSelectionScreen
 import com.probob.ctrlphone.ui.apps.AppSelectionViewModel
+import com.probob.ctrlphone.ui.commitment.CommitmentDashboardScreen
+import com.probob.ctrlphone.ui.commitment.CommitmentOnboardingScreen
+import com.probob.ctrlphone.ui.commitment.CommitmentViewModel
 import com.probob.ctrlphone.ui.components.ReplockBottomBar
 import com.probob.ctrlphone.ui.components.ReplockIcons
 import com.probob.ctrlphone.ui.components.ReplockNavItem
@@ -60,6 +66,10 @@ object ReplockRoutes {
     const val APPS = "apps"
     const val SETTINGS = "settings"
     const val ECONOMY_SETTINGS = "economy_settings"
+    const val COMMITMENT = "commitment_dashboard"
+    const val COMMITMENT_ONBOARDING = "commitment_onboarding"
+    const val STATISTICS = "statistics_dashboard"
+    const val WORKOUT_HISTORY = "workout_history"
     const val WORKOUT_SELECTION = "workout_selection"
     const val WORKOUT = "workout_squat"
     const val WORKOUT_PUSH_UP = "workout_push_up"
@@ -163,6 +173,16 @@ fun ReplockAppRoot() {
                             navController.navigate(ReplockRoutes.WORKOUT_SELECTION) {
                                 launchSingleTop = true
                             }
+                        },
+                        onOpenCommitment = {
+                            navController.navigate(ReplockRoutes.COMMITMENT) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenStatistics = {
+                            navController.navigate(ReplockRoutes.STATISTICS) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -188,7 +208,62 @@ fun ReplockAppRoot() {
                             navController.navigate(ReplockRoutes.ECONOMY_SETTINGS) {
                                 launchSingleTop = true
                             }
+                        },
+                        onOpenCommitment = {
+                            navController.navigate(ReplockRoutes.COMMITMENT) {
+                                launchSingleTop = true
+                            }
                         }
+                    )
+                }
+
+                composable(ReplockRoutes.COMMITMENT) {
+                    val vm: CommitmentViewModel = viewModel(factory = factory)
+                    CommitmentDashboardScreen(
+                        viewModel = vm,
+                        onStartEnrollment = {
+                            navController.navigate(ReplockRoutes.COMMITMENT_ONBOARDING) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onStartWorkout = {
+                            navController.navigate(ReplockRoutes.WORKOUT_SELECTION) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(ReplockRoutes.COMMITMENT_ONBOARDING) {
+                    val vm: CommitmentViewModel = viewModel(factory = factory)
+                    CommitmentOnboardingScreen(
+                        viewModel = vm,
+                        onEnrolled = {
+                            navController.popBackStack(ReplockRoutes.COMMITMENT, inclusive = false)
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(ReplockRoutes.STATISTICS) {
+                    val vm: AnalyticsViewModel = viewModel(factory = factory)
+                    StatisticsDashboardScreen(
+                        viewModel = vm,
+                        onOpenHistory = {
+                            navController.navigate(ReplockRoutes.WORKOUT_HISTORY) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(ReplockRoutes.WORKOUT_HISTORY) {
+                    val vm: AnalyticsViewModel = viewModel(factory = factory)
+                    WorkoutHistoryScreen(
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
                     )
                 }
 

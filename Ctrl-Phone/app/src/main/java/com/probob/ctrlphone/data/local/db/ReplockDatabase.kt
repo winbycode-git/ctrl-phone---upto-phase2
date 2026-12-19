@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.probob.ctrlphone.data.local.db.dao.CommitmentDao
+import com.probob.ctrlphone.data.local.db.dao.CommitmentHistoryDao
 import com.probob.ctrlphone.data.local.db.dao.DailyExerciseProgressDao
 import com.probob.ctrlphone.data.local.db.dao.DailyProgressDao
 import com.probob.ctrlphone.data.local.db.dao.EconomyResetStateDao
@@ -20,6 +21,7 @@ import com.probob.ctrlphone.data.local.db.dao.SelectedAppDao
 import com.probob.ctrlphone.data.local.db.dao.UnlockSessionDao
 import com.probob.ctrlphone.data.local.db.dao.WorkoutSessionDao
 import com.probob.ctrlphone.data.local.db.entity.CommitmentEntity
+import com.probob.ctrlphone.data.local.db.entity.CommitmentHistoryEntity
 import com.probob.ctrlphone.data.local.db.entity.DailyExerciseProgressEntity
 import com.probob.ctrlphone.data.local.db.entity.DailyProgressEntity
 import com.probob.ctrlphone.data.local.db.entity.EconomyResetStateEntity
@@ -31,6 +33,7 @@ import com.probob.ctrlphone.data.local.db.entity.PointsBalanceEntity
 import com.probob.ctrlphone.data.local.db.entity.SelectedAppEntity
 import com.probob.ctrlphone.data.local.db.entity.UnlockSessionEntity
 import com.probob.ctrlphone.data.local.db.entity.WorkoutSessionEntity
+import com.probob.ctrlphone.domain.commitment.CommitmentCalculator
 import com.probob.ctrlphone.domain.economy.EconomyConfig
 import com.probob.ctrlphone.domain.economy.PointEconomyCalculator
 import com.probob.ctrlphone.domain.model.PointLotStatus
@@ -50,8 +53,9 @@ import java.time.ZoneId
         DailyExerciseProgressEntity::class,
         EconomyResetStateEntity::class,
         PendingWorkoutEntity::class,
+        CommitmentHistoryEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(ReplockConverters::class)
@@ -63,6 +67,7 @@ abstract class ReplockDatabase : RoomDatabase() {
     abstract fun unlockSessionDao(): UnlockSessionDao
     abstract fun dailyProgressDao(): DailyProgressDao
     abstract fun commitmentDao(): CommitmentDao
+    abstract fun commitmentHistoryDao(): CommitmentHistoryDao
     abstract fun workoutSessionDao(): WorkoutSessionDao
     abstract fun pointLotDao(): PointLotDao
     abstract fun economySettingsDao(): EconomySettingsDao
@@ -257,6 +262,66 @@ abstract class ReplockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `endDateEpochMs` INTEGER")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `startDayKey` TEXT")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `endDayKey` TEXT")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `zoneId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `cycleNumber` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `missedDays` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `renewalDecision` TEXT")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `completedAtEpochMs` INTEGER")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `exitedAtEpochMs` INTEGER")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `lastMilestoneNotified` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `commitment_state` ADD COLUMN `lastCompletionNotifiedCycle` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `commitment_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `cycleNumber` INTEGER NOT NULL,
+                        `startDayKey` TEXT NOT NULL,
+                        `endDayKey` TEXT NOT NULL,
+                        `targetDays` INTEGER NOT NULL,
+                        `completedDays` INTEGER NOT NULL,
+                        `missedDays` INTEGER NOT NULL,
+                        `outcome` TEXT NOT NULL,
+                        `endedAtEpochMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_commitment_history_endedAtEpochMs` ON `commitment_history` (`endedAtEpochMs`)"
+                )
+
+                // Backfill schedule keys for any pre-Phase-7 active commitment row.
+                val defaultZone = ZoneId.systemDefault()
+                db.query("SELECT `startDateEpochMs`, `targetDays`, `status` FROM `commitment_state` WHERE `id` = 1")
+                    .use { cursor ->
+                        if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                            val startMs = cursor.getLong(0)
+                            val targetDays = cursor.getInt(1).coerceAtLeast(1)
+                            val status = cursor.getString(2)
+                            if (startMs > 0L && status != "NOT_STARTED") {
+                                val startKey = PointEconomyCalculator.dayKeyForEpochMs(startMs, defaultZone)
+                                val endKey = CommitmentCalculator.endDayKeyFor(startKey, targetDays)
+                                val endMs = CommitmentCalculator.endEpochMsFor(startKey, targetDays, defaultZone)
+                                db.execSQL(
+                                    """
+                                    UPDATE `commitment_state`
+                                    SET `startDayKey` = ?, `endDayKey` = ?, `endDateEpochMs` = ?,
+                                        `zoneId` = ?, `cycleNumber` = 1
+                                    WHERE `id` = 1
+                                    """.trimIndent(),
+                                    arrayOf<Any>(startKey, endKey, endMs, defaultZone.id)
+                                )
+                            }
+                        }
+                    }
+            }
+        }
+
         @Volatile
         private var instance: ReplockDatabase? = null
 
@@ -267,7 +332,7 @@ abstract class ReplockDatabase : RoomDatabase() {
                     ReplockDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

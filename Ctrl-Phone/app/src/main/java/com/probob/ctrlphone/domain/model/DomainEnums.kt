@@ -46,7 +46,8 @@ enum class CommitmentStatus(val label: String) {
     NOT_STARTED("Not Started"),
     ACTIVE("Active"),
     COMPLETED("Completed"),
-    PAUSED("Paused")
+    PAUSED("Paused"),
+    EXITED("Exited")
 }
 
 data class InstalledAppInfo(

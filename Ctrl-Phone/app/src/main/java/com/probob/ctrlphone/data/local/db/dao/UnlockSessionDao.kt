@@ -65,4 +65,7 @@ interface UnlockSessionDao {
         activeStatus: SessionStatus,
         revokedStatus: SessionStatus
     ): Int
+
+    @Query("SELECT COALESCE(SUM(durationMinutes), 0) FROM unlock_sessions")
+    fun observeTotalUnlockedMinutes(): Flow<Int>
 }

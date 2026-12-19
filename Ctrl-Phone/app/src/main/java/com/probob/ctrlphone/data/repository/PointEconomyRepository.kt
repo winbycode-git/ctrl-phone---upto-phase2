@@ -3,6 +3,7 @@ package com.probob.ctrlphone.data.repository
 import androidx.room.withTransaction
 import com.probob.ctrlphone.data.local.db.ReplockDatabase
 import com.probob.ctrlphone.data.local.db.entity.CommitmentEntity
+import com.probob.ctrlphone.data.local.db.entity.CommitmentHistoryEntity
 import com.probob.ctrlphone.data.local.db.entity.DailyExerciseProgressEntity
 import com.probob.ctrlphone.data.local.db.entity.DailyProgressEntity
 import com.probob.ctrlphone.data.local.db.entity.EconomyResetStateEntity
@@ -13,6 +14,8 @@ import com.probob.ctrlphone.data.local.db.entity.PointTransactionEntity
 import com.probob.ctrlphone.data.local.db.entity.PointsBalanceEntity
 import com.probob.ctrlphone.data.local.db.entity.UnlockSessionEntity
 import com.probob.ctrlphone.data.local.db.entity.WorkoutSessionEntity
+import com.probob.ctrlphone.domain.commitment.CommitmentCalculator
+import com.probob.ctrlphone.domain.commitment.CommitmentOutcome
 import com.probob.ctrlphone.domain.economy.DailyEconomySummary
 import com.probob.ctrlphone.domain.economy.EconomyConfig
 import com.probob.ctrlphone.domain.economy.EconomyResult
@@ -52,6 +55,7 @@ class PointEconomyRepository(
     private val sessionDao = database.unlockSessionDao()
     private val dailyProgressDao = database.dailyProgressDao()
     private val commitmentDao = database.commitmentDao()
+    private val commitmentHistoryDao = database.commitmentHistoryDao()
     private val workoutSessionDao = database.workoutSessionDao()
     private val pointLotDao = database.pointLotDao()
     private val economySettingsDao = database.economySettingsDao()
@@ -184,6 +188,16 @@ class PointEconomyRepository(
         return commitmentDao.observeCommitment()
             .map { it ?: CommitmentEntity() }
             .catch { emit(CommitmentEntity()) }
+    }
+
+    fun observeCommitmentHistory(limit: Int = 20): Flow<List<CommitmentHistoryEntity>> {
+        return commitmentHistoryDao.observeHistory(limit)
+            .catch { emit(emptyList()) }
+    }
+
+    fun observeRecentDays(limit: Int = 45): Flow<List<DailyProgressEntity>> {
+        return dailyProgressDao.observeRecentDays(limit)
+            .catch { emit(emptyList()) }
     }
 
     suspend fun getEconomySettingsSnapshot(): EconomySettings {
@@ -967,27 +981,221 @@ class PointEconomyRepository(
     }
 
     suspend fun startCommitment(): EconomyResult<CommitmentEntity> {
+        return enrollInCommitment(confirmed = true)
+    }
+
+    /**
+     * Explicitly enrolls the user in a new 30-day commitment cycle.
+     * Requires explicit confirmation (`confirmed = true`) and never auto-enrolls.
+     */
+    suspend fun enrollInCommitment(confirmed: Boolean): EconomyResult<CommitmentEntity> {
+        if (!confirmed) {
+            return EconomyResult.InvalidInput("Please confirm the commitment terms before starting.")
+        }
         val nowMs = clock()
         if (nowMs <= 0L) return EconomyResult.InvalidInput("Invalid timestamp")
+        val zoneId = zoneIdProvider()
         return try {
             database.withTransaction {
                 val existing = commitmentDao.getCommitment() ?: CommitmentEntity()
-                val updated = if (existing.status == CommitmentStatus.NOT_STARTED) {
-                    existing.copy(
-                        startDateEpochMs = nowMs,
-                        targetDays = EconomyConfig.COMMITMENT_TARGET_DAYS,
-                        status = CommitmentStatus.ACTIVE
-                    )
-                } else if (existing.status == CommitmentStatus.PAUSED) {
-                    existing.copy(status = CommitmentStatus.ACTIVE)
-                } else {
-                    existing
+                if (existing.status == CommitmentStatus.ACTIVE) {
+                    return@withTransaction EconomyResult.Success(existing)
                 }
+                if (existing.status == CommitmentStatus.PAUSED) {
+                    val resumed = existing.copy(status = CommitmentStatus.ACTIVE)
+                    commitmentDao.upsert(resumed)
+                    return@withTransaction EconomyResult.Success(resumed)
+                }
+                val startKey = PointEconomyCalculator.dayKeyForEpochMs(nowMs, zoneId)
+                val targetDays = EconomyConfig.COMMITMENT_TARGET_DAYS
+                val endKey = CommitmentCalculator.endDayKeyFor(startKey, targetDays)
+                val endMs = CommitmentCalculator.endEpochMsFor(startKey, targetDays, zoneId)
+                val nextCycle = (existing.cycleNumber + 1).coerceAtLeast(1)
+
+                val fresh = CommitmentEntity(
+                    id = CommitmentEntity.SINGLETON_ID,
+                    startDateEpochMs = nowMs,
+                    endDateEpochMs = endMs,
+                    startDayKey = startKey,
+                    endDayKey = endKey,
+                    zoneId = zoneId.id,
+                    targetDays = targetDays,
+                    cycleNumber = nextCycle,
+                    currentStreakDays = 0,
+                    completedDays = 0,
+                    missedDays = 0,
+                    lastActiveDayKey = null,
+                    status = CommitmentStatus.ACTIVE,
+                    renewalDecision = null,
+                    completedAtEpochMs = null,
+                    exitedAtEpochMs = null,
+                    lastMilestoneNotified = 0,
+                    lastCompletionNotifiedCycle = 0,
+                )
+                commitmentDao.upsert(fresh)
+                EconomyResult.Success(fresh)
+            }
+        } catch (t: Throwable) {
+            EconomyResult.StorageError("Failed to start commitment", t)
+        }
+    }
+
+    /**
+     * Renews a completed commitment for another explicit 30-day cycle, archiving the finished
+     * cycle in `commitment_history`. Never called automatically.
+     */
+    suspend fun renewCommitment(confirmed: Boolean): EconomyResult<CommitmentEntity> {
+        if (!confirmed) {
+            return EconomyResult.InvalidInput("Please confirm renewal before starting a new 30-day cycle.")
+        }
+        val nowMs = clock()
+        if (nowMs <= 0L) return EconomyResult.InvalidInput("Invalid timestamp")
+        val zoneId = zoneIdProvider()
+        return try {
+            database.withTransaction {
+                val existing = commitmentDao.getCommitment() ?: CommitmentEntity()
+                if (existing.status == CommitmentStatus.COMPLETED || existing.status == CommitmentStatus.EXITED) {
+                    archiveCommitmentCycleLocked(
+                        existing = existing,
+                        outcome = if (existing.status == CommitmentStatus.COMPLETED) {
+                            CommitmentOutcome.RENEWED
+                        } else {
+                            CommitmentOutcome.EMERGENCY_EXIT
+                        },
+                        endedAtEpochMs = nowMs,
+                        fallbackZone = zoneId,
+                    )
+                }
+                val startKey = PointEconomyCalculator.dayKeyForEpochMs(nowMs, zoneId)
+                val targetDays = EconomyConfig.COMMITMENT_TARGET_DAYS
+                val endKey = CommitmentCalculator.endDayKeyFor(startKey, targetDays)
+                val endMs = CommitmentCalculator.endEpochMsFor(startKey, targetDays, zoneId)
+                val nextCycle = (existing.cycleNumber + 1).coerceAtLeast(1)
+
+                val renewed = CommitmentEntity(
+                    id = CommitmentEntity.SINGLETON_ID,
+                    startDateEpochMs = nowMs,
+                    endDateEpochMs = endMs,
+                    startDayKey = startKey,
+                    endDayKey = endKey,
+                    zoneId = zoneId.id,
+                    targetDays = targetDays,
+                    cycleNumber = nextCycle,
+                    currentStreakDays = 0,
+                    completedDays = 0,
+                    missedDays = 0,
+                    lastActiveDayKey = null,
+                    status = CommitmentStatus.ACTIVE,
+                    renewalDecision = CommitmentCalculator.RENEWAL_DECISION_RENEWED,
+                    completedAtEpochMs = null,
+                    exitedAtEpochMs = null,
+                    lastMilestoneNotified = 0,
+                    lastCompletionNotifiedCycle = 0,
+                )
+                commitmentDao.upsert(renewed)
+                EconomyResult.Success(renewed)
+            }
+        } catch (t: Throwable) {
+            EconomyResult.StorageError("Failed to renew commitment", t)
+        }
+    }
+
+    /**
+     * Records the user's explicit decision NOT to renew a completed commitment cycle.
+     * Preserves cycle history and all earned points.
+     */
+    suspend fun declineCommitmentRenewal(): EconomyResult<CommitmentEntity> {
+        val nowMs = clock()
+        val zoneId = zoneIdProvider()
+        return try {
+            database.withTransaction {
+                val existing = commitmentDao.getCommitment() ?: CommitmentEntity()
+                if (existing.status == CommitmentStatus.COMPLETED && !existing.startDayKey.isNullOrBlank()) {
+                    archiveCommitmentCycleLocked(
+                        existing = existing,
+                        outcome = CommitmentOutcome.DECLINED_RENEWAL,
+                        endedAtEpochMs = nowMs,
+                        fallbackZone = zoneId,
+                    )
+                }
+                val updated = CommitmentEntity(
+                    id = CommitmentEntity.SINGLETON_ID,
+                    targetDays = EconomyConfig.COMMITMENT_TARGET_DAYS,
+                    cycleNumber = existing.cycleNumber,
+                    status = CommitmentStatus.NOT_STARTED,
+                    renewalDecision = CommitmentCalculator.RENEWAL_DECISION_DECLINED,
+                )
                 commitmentDao.upsert(updated)
                 EconomyResult.Success(updated)
             }
         } catch (t: Throwable) {
-            EconomyResult.StorageError("Failed to start commitment", t)
+            EconomyResult.StorageError("Failed to update renewal choice", t)
+        }
+    }
+
+    /**
+     * Transparent emergency exit from an active commitment cycle.
+     * Never deletes earned points or historical workout records.
+     */
+    suspend fun emergencyExitCommitment(confirmed: Boolean): EconomyResult<CommitmentEntity> {
+        if (!confirmed) {
+            return EconomyResult.InvalidInput("Please confirm emergency exit first.")
+        }
+        val nowMs = clock()
+        val zoneId = zoneIdProvider()
+        return try {
+            database.withTransaction {
+                val existing = commitmentDao.getCommitment() ?: CommitmentEntity()
+                if (existing.status == CommitmentStatus.ACTIVE || existing.status == CommitmentStatus.PAUSED) {
+                    archiveCommitmentCycleLocked(
+                        existing = existing,
+                        outcome = CommitmentOutcome.EMERGENCY_EXIT,
+                        endedAtEpochMs = nowMs,
+                        fallbackZone = zoneId,
+                    )
+                }
+                val exited = existing.copy(
+                    status = CommitmentStatus.EXITED,
+                    exitedAtEpochMs = nowMs,
+                    renewalDecision = CommitmentCalculator.RENEWAL_DECISION_EXITED,
+                )
+                commitmentDao.upsert(exited)
+                EconomyResult.Success(exited)
+            }
+        } catch (t: Throwable) {
+            EconomyResult.StorageError("Failed to exit commitment", t)
+        }
+    }
+
+    suspend fun syncCommitmentProgress(): CommitmentEntity {
+        val nowMs = clock()
+        val zoneId = zoneIdProvider()
+        return runCatching {
+            database.withTransaction {
+                syncCommitmentCycleLocked(nowMs, zoneId)
+            }
+        }.getOrElse { CommitmentEntity() }
+    }
+
+    suspend fun markMilestoneNotified(milestoneDay: Int) {
+        runCatching {
+            database.withTransaction {
+                val current = commitmentDao.getCommitment() ?: return@withTransaction
+                if (milestoneDay > current.lastMilestoneNotified) {
+                    commitmentDao.upsert(current.copy(lastMilestoneNotified = milestoneDay))
+                }
+            }
+        }
+    }
+
+    suspend fun markCompletionNotified(cycleNumber: Int) {
+        runCatching {
+            database.withTransaction {
+                val current = commitmentDao.getCommitment() ?: return@withTransaction
+                if (cycleNumber > current.lastCompletionNotifiedCycle) {
+                    commitmentDao.upsert(current.copy(lastCompletionNotifiedCycle = cycleNumber))
+                }
+            }
         }
     }
 
@@ -1148,6 +1356,8 @@ class PointEconomyRepository(
             dailyProgressDao.upsert(DailyProgressEntity(dayKey = currentDayKey, updatedAtEpochMs = nowMs))
         }
 
+        syncCommitmentCycleLocked(nowMs, zoneId)
+
         sessionDao.expireStaleSessions(nowMs, SessionStatus.ACTIVE, SessionStatus.EXPIRED)
 
         val overdueLots = pointLotDao.getOverdueLots(nowMs)
@@ -1237,9 +1447,90 @@ class PointEconomyRepository(
         return economySettingsDao.getSettings() ?: fresh
     }
 
+    private suspend fun syncCommitmentCycleLocked(nowMs: Long, zoneId: ZoneId): CommitmentEntity {
+        val current = commitmentDao.getCommitment() ?: run {
+            val fresh = CommitmentEntity()
+            commitmentDao.insertIgnore(fresh)
+            fresh
+        }
+        if (current.status != CommitmentStatus.ACTIVE) return current
+
+        val todayKey = PointEconomyCalculator.dayKeyForEpochMs(nowMs, zoneId)
+        val startKey = current.startDayKey ?: current.startDateEpochMs?.let {
+            PointEconomyCalculator.dayKeyForEpochMs(it, zoneId)
+        } ?: return current
+        val endKey = current.endDayKey ?: CommitmentCalculator.endDayKeyFor(startKey, current.targetDays)
+        val endMs = current.endDateEpochMs ?: CommitmentCalculator.endEpochMsFor(startKey, current.targetDays, zoneId)
+
+        val activeDayKeys = buildSet {
+            val startDate = runCatching { java.time.LocalDate.parse(startKey) }.getOrNull()
+            val todayDate = runCatching { java.time.LocalDate.parse(todayKey) }.getOrNull()
+            if (startDate != null && todayDate != null) {
+                var cursor: java.time.LocalDate = startDate
+                while (!cursor.isAfter(todayDate)) {
+                    val key = cursor.toString()
+                    val day = dailyProgressDao.getDay(key)
+                    if ((day?.earnedPoints ?: 0L) > 0L || key == current.lastActiveDayKey) {
+                        add(key)
+                    }
+                    cursor = cursor.plusDays(1)
+                }
+            }
+        }
+        val missed = CommitmentCalculator.computeMissedDays(
+            startDayKey = startKey,
+            endDayKey = endKey,
+            todayDayKey = todayKey,
+            activeDayKeys = activeDayKeys,
+            targetDays = current.targetDays,
+        )
+        val windowEnded = CommitmentCalculator.isCycleWindowComplete(endKey, todayKey)
+        val shouldComplete = current.completedDays >= current.targetDays || windowEnded
+        val nextStatus = if (shouldComplete) CommitmentStatus.COMPLETED else CommitmentStatus.ACTIVE
+
+        val updated = current.copy(
+            startDayKey = startKey,
+            endDayKey = endKey,
+            endDateEpochMs = endMs,
+            zoneId = current.zoneId.ifBlank { zoneId.id },
+            missedDays = missed,
+            status = nextStatus,
+            completedAtEpochMs = if (shouldComplete) current.completedAtEpochMs ?: nowMs else null,
+        )
+        if (updated != current) {
+            commitmentDao.upsert(updated)
+        }
+        return updated
+    }
+
+    private suspend fun archiveCommitmentCycleLocked(
+        existing: CommitmentEntity,
+        outcome: CommitmentOutcome,
+        endedAtEpochMs: Long,
+        fallbackZone: ZoneId,
+    ) {
+        val startKey = existing.startDayKey
+            ?: existing.startDateEpochMs?.let { PointEconomyCalculator.dayKeyForEpochMs(it, fallbackZone) }
+            ?: PointEconomyCalculator.dayKeyForEpochMs(endedAtEpochMs, fallbackZone)
+        val endKey = existing.endDayKey ?: CommitmentCalculator.endDayKeyFor(startKey, existing.targetDays)
+        commitmentHistoryDao.insert(
+            CommitmentHistoryEntity(
+                cycleNumber = existing.cycleNumber.coerceAtLeast(1),
+                startDayKey = startKey,
+                endDayKey = endKey,
+                targetDays = existing.targetDays.coerceAtLeast(1),
+                completedDays = existing.completedDays,
+                missedDays = existing.missedDays,
+                outcome = outcome.label,
+                endedAtEpochMs = endedAtEpochMs,
+            )
+        )
+    }
+
     private suspend fun advanceCommitmentDayLocked(dayKey: String, nowMs: Long) {
         val current = commitmentDao.getCommitment() ?: CommitmentEntity()
-        if (current.status == CommitmentStatus.COMPLETED) return
+        // Never silently auto-enroll users who have not explicitly confirmed a 30-day commitment.
+        if (current.status != CommitmentStatus.ACTIVE) return
         if (current.lastActiveDayKey == dayKey) return
 
         val nextCompleted = (current.completedDays + 1).coerceAtMost(current.targetDays)
@@ -1256,7 +1547,12 @@ class PointEconomyRepository(
                 completedDays = nextCompleted,
                 currentStreakDays = nextStreak,
                 lastActiveDayKey = dayKey,
-                status = nextStatus
+                status = nextStatus,
+                completedAtEpochMs = if (nextStatus == CommitmentStatus.COMPLETED) {
+                    current.completedAtEpochMs ?: nowMs
+                } else {
+                    null
+                },
             )
         )
     }

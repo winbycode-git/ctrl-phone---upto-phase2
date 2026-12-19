@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.probob.ctrlphone.ReplockApplication
 import com.probob.ctrlphone.service.blocking.BlockingGuardianService
+import com.probob.ctrlphone.service.commitment.CommitmentNotificationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +30,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
             try {
                 app.container.pointEconomyRepository.ensureInitialized()
                 app.container.pointEconomyRepository.expireStaleSessions()
+                val prefs = app.container.preferencesDataStore.getSnapshot()
+                CommitmentNotificationManager.scheduleOrCancelDailyReminder(app, prefs)
                 BlockingGuardianService.syncFromContainer(app, app.container)
             } finally {
                 pendingResult.finish()

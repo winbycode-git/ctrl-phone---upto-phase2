@@ -65,7 +65,9 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     onNavigateToApps: () -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToWorkout: () -> Unit
+    onNavigateToWorkout: () -> Unit,
+    onOpenCommitment: () -> Unit = {},
+    onOpenStatistics: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -248,7 +250,8 @@ fun HomeScreen(
             QuickActionsSection(
                 onSelectApps = onNavigateToApps,
                 onOpenWorkout = onNavigateToWorkout,
-                onOpenStats = { showStatsSheet = true }
+                onOpenStats = onOpenStatistics,
+                onOpenLedger = { showStatsSheet = true }
             )
         }
 
@@ -257,9 +260,8 @@ fun HomeScreen(
             CommitmentCard(
                 completedDays = state.commitment.completedDays,
                 targetDays = state.commitment.targetDays,
-                streakDays = state.commitment.currentStreakDays,
                 status = state.commitment.status,
-                onStartCommitment = viewModel::startCommitment
+                onOpenCommitment = onOpenCommitment
             )
         }
     }
@@ -813,15 +815,32 @@ private fun LockedAppChipCard(
 private fun QuickActionsSection(
     onSelectApps: () -> Unit,
     onOpenWorkout: () -> Unit,
-    onOpenStats: () -> Unit
+    onOpenStats: () -> Unit,
+    onOpenLedger: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "QUICK ACTIONS",
-            style = ReplockTextStyles.MonoBadge,
-            color = ReplockColors.TextSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "QUICK ACTIONS",
+                style = ReplockTextStyles.MonoBadge,
+                color = ReplockColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            TextButton(
+                onClick = onOpenLedger,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+            ) {
+                Text(
+                    text = "Daily Ledger",
+                    style = ReplockTextStyles.MonoBadge,
+                    color = ReplockColors.SecondaryAccent
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -845,7 +864,7 @@ private fun QuickActionsSection(
             )
             QuickActionTile(
                 title = "Stats",
-                subtitle = "Ledger",
+                subtitle = "Insights",
                 icon = ReplockIcons.Clock,
                 highlight = false,
                 onClick = onOpenStats,
@@ -894,19 +913,19 @@ private fun QuickActionTile(
 private fun CommitmentCard(
     completedDays: Int,
     targetDays: Int,
-    streakDays: Int,
     status: CommitmentStatus,
-    onStartCommitment: () -> Unit
+    onOpenCommitment: () -> Unit
 ) {
     val safeTarget = targetDays.coerceAtLeast(1)
     val statusColor = when (status) {
         CommitmentStatus.ACTIVE -> ReplockColors.SecondaryAccent
         CommitmentStatus.COMPLETED -> ReplockColors.PrimaryAccent
         CommitmentStatus.PAUSED -> ReplockColors.Warning
+        CommitmentStatus.EXITED -> ReplockColors.Warning
         CommitmentStatus.NOT_STARTED -> ReplockColors.TextSecondary
     }
 
-    ReplockCard {
+    ReplockCard(onClick = onOpenCommitment) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -971,18 +990,26 @@ private fun CommitmentCard(
 
         Spacer(Modifier.height(14.dp))
 
-        if (status == CommitmentStatus.NOT_STARTED) {
+        if (status == CommitmentStatus.NOT_STARTED || status == CommitmentStatus.EXITED) {
             ReplockPrimaryButton(
                 text = "Start 30-Day Commitment",
                 icon = ReplockIcons.Bolt,
-                onClick = onStartCommitment,
+                onClick = onOpenCommitment,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else if (status == CommitmentStatus.COMPLETED) {
+            ReplockPrimaryButton(
+                text = "Review & Choose Next Step",
+                icon = ReplockIcons.Bolt,
+                onClick = onOpenCommitment,
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
-            Text(
-                text = "Current streak: $streakDays day${if (streakDays == 1) "" else "s"} · Stay consistent to unlock your full 30-day streak.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ReplockColors.TextSecondary
+            ReplockSecondaryButton(
+                text = "Open Commitment Dashboard",
+                accentTint = ReplockColors.SecondaryAccent,
+                onClick = onOpenCommitment,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

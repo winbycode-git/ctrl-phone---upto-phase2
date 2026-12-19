@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.probob.ctrlphone.AppContainer
+import com.probob.ctrlphone.ui.analytics.AnalyticsViewModel
 import com.probob.ctrlphone.ui.apps.AppSelectionViewModel
+import com.probob.ctrlphone.ui.commitment.CommitmentViewModel
 import com.probob.ctrlphone.ui.home.HomeViewModel
 import com.probob.ctrlphone.ui.lock.LockViewModel
 import com.probob.ctrlphone.ui.onboarding.OnboardingViewModel
@@ -64,6 +66,18 @@ class ReplockViewModelFactory(
             }
             modelClass.isAssignableFrom(EconomySettingsViewModel::class.java) -> {
                 EconomySettingsViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(CommitmentViewModel::class.java) -> {
+                CommitmentViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(AnalyticsViewModel::class.java) -> {
+                AnalyticsViewModel(
                     application = application,
                     container = container
                 ) as T
