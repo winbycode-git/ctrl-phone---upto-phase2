@@ -10,6 +10,7 @@ data class DailyProgressEntity(
     val earnedPoints: Long = 0L,
     val earnedMinutes: Int = 0,
     val spentPoints: Long = 0L,
+    val expiredPoints: Long = 0L,
     val unlockedSessionsCount: Int = 0,
     val updatedAtEpochMs: Long = 0L
 )

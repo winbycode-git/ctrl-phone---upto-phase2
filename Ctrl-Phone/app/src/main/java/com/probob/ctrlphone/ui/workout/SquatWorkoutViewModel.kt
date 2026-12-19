@@ -1,23 +1,20 @@
 package com.probob.ctrlphone.ui.workout
 
-import android.Manifest
 import android.app.Application
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.probob.ctrlphone.AppContainer
-import com.probob.ctrlphone.domain.economy.EconomyConfig
-import com.probob.ctrlphone.domain.economy.EconomyResult
-import com.probob.ctrlphone.domain.economy.PointEconomyCalculator
+import com.probob.ctrlphone.data.security.AndroidClockSource
+import com.probob.ctrlphone.domain.model.PendingWorkoutStatus
 import com.probob.ctrlphone.domain.workout.NormalizedPoseSkeleton
 import com.probob.ctrlphone.domain.workout.PoseFrame
 import com.probob.ctrlphone.domain.workout.PoseTrackingStatus
+import com.probob.ctrlphone.domain.workout.SquatExerciseDetector
 import com.probob.ctrlphone.domain.workout.SquatPhase
-import com.probob.ctrlphone.domain.workout.SquatRepStateMachine
+import com.probob.ctrlphone.domain.workout.WorkoutSessionFinalSnapshot
+import com.probob.ctrlphone.domain.workout.WorkoutSessionManager
+import com.probob.ctrlphone.domain.workout.WorkoutSessionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 enum class WorkoutLifecycleState {
     READY_PREVIEW,
@@ -42,7 +38,9 @@ data class CompletedWorkoutSummaryUi(
     val durationSeconds: Int,
     val updatedPointsBalance: Long,
     val updatedUnlockCapacityMinutes: Int,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val capNotice: String? = null,
+    val canRetrySave: Boolean = false
 )
 
 data class SquatWorkoutUiState(
@@ -76,20 +74,22 @@ class SquatWorkoutViewModel(
     private val container: AppContainer
 ) : AndroidViewModel(application) {
 
-    private val detectorLock = Any()
-    private val stateMachine = SquatRepStateMachine()
+    private val sessionManager = WorkoutSessionManager(
+        detector = SquatExerciseDetector(),
+        clock = AndroidClockSource::currentEpochMs,
+        monotonicClock = AndroidClockSource::monotonicElapsedMs,
+    )
 
     private val _uiState = MutableStateFlow(
-        SquatWorkoutUiState(hasCameraPermission = checkCameraPermission())
+        SquatWorkoutUiState(hasCameraPermission = hasCameraPermission(application))
     )
     val uiState: StateFlow<SquatWorkoutUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
-    private var workoutSessionKey: String = ""
-    private var workoutStartedAtMs: Long = 0L
+    private var lastRetrySnapshot: WorkoutSessionFinalSnapshot? = null
 
     fun refreshCameraPermission() {
-        val granted = checkCameraPermission()
+        val granted = hasCameraPermission(getApplication())
         _uiState.update { current ->
             current.copy(
                 hasCameraPermission = granted,
@@ -117,21 +117,10 @@ class SquatWorkoutViewModel(
     }
 
     fun startWorkout() {
-        synchronized(detectorLock) {
-            stateMachine.resetSession()
-        }
-        workoutSessionKey = "workout_squat_${UUID.randomUUID()}"
-        workoutStartedAtMs = System.currentTimeMillis()
-        _uiState.update {
-            it.copy(
-                lifecycleState = WorkoutLifecycleState.ACTIVE,
-                repCount = 0,
-                pointsEarned = 0L,
-                elapsedSeconds = 0,
-                sessionProgressRatio = 0f,
-                phase = SquatPhase.STANDING,
-                depthProgress = 0f,
-                guidanceMessage = "Stand straight to begin.",
+        lastRetrySnapshot = null
+        val sessionState = sessionManager.start()
+        _uiState.update { current ->
+            current.fromSessionState(sessionState).copy(
                 completedSummary = null
             )
         }
@@ -141,19 +130,22 @@ class SquatWorkoutViewModel(
     fun pauseWorkout() {
         if (_uiState.value.lifecycleState != WorkoutLifecycleState.ACTIVE) return
         timerJob?.cancel()
-        _uiState.update {
-            it.copy(
-                lifecycleState = WorkoutLifecycleState.PAUSED,
+        val sessionState = sessionManager.pause()
+        _uiState.update { current ->
+            current.fromSessionState(sessionState).copy(
                 guidanceMessage = "Workout paused. Tap Resume when ready."
             )
+        }
+        viewModelScope.launch {
+            checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
         }
     }
 
     fun resumeWorkout() {
         if (_uiState.value.lifecycleState != WorkoutLifecycleState.PAUSED) return
-        _uiState.update {
-            it.copy(
-                lifecycleState = WorkoutLifecycleState.ACTIVE,
+        val sessionState = sessionManager.resume()
+        _uiState.update { current ->
+            current.fromSessionState(sessionState).copy(
                 guidanceMessage = "Stand straight to continue."
             )
         }
@@ -161,148 +153,53 @@ class SquatWorkoutViewModel(
     }
 
     fun onPoseFrame(frame: PoseFrame) {
-        val currentLifecycle = _uiState.value.lifecycleState
-        if (currentLifecycle == WorkoutLifecycleState.PAUSED ||
-            currentLifecycle == WorkoutLifecycleState.SAVING ||
-            currentLifecycle == WorkoutLifecycleState.COMPLETED
-        ) {
-            return
-        }
-
-        val isCountingActive = currentLifecycle == WorkoutLifecycleState.ACTIVE
-        val snapshot = synchronized(detectorLock) {
-            stateMachine.processFrame(frame = frame, isCountingActive = isCountingActive)
-        }
-
+        val prevReps = _uiState.value.repCount
+        val sessionState = sessionManager.processFrame(frame)
         _uiState.update { current ->
-            if (current.lifecycleState == WorkoutLifecycleState.SAVING ||
-                current.lifecycleState == WorkoutLifecycleState.COMPLETED
-            ) {
-                return@update current
-            }
-            val nextPulse = if (snapshot.repJustCompleted) {
-                current.repPulseCounter + 1
-            } else {
-                current.repPulseCounter
-            }
-            current.copy(
-                repCount = snapshot.repCount,
-                pointsEarned = snapshot.pointsEarned,
-                sessionProgressRatio = PointEconomyCalculator.squatProgressRatio(snapshot.repCount),
-                phase = snapshot.phase,
-                trackingStatus = snapshot.trackingStatus,
-                depthProgress = snapshot.depthProgress,
-                guidanceMessage = snapshot.guidanceMessage,
-                repPulseCounter = nextPulse,
-                skeleton = snapshot.skeleton,
+            current.fromSessionState(sessionState).copy(
                 frameWidth = frame.imageWidth,
                 frameHeight = frame.imageHeight
             )
         }
+        if (sessionState.detection.repCount > prevReps && sessionState.stage == com.probob.ctrlphone.domain.workout.WorkoutSessionStage.ACTIVE) {
+            viewModelScope.launch {
+                checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
+            }
+        }
     }
 
     fun endWorkout() {
-        val current = _uiState.value
-        if (current.lifecycleState == WorkoutLifecycleState.SAVING ||
-            current.lifecycleState == WorkoutLifecycleState.COMPLETED
-        ) {
-            return
-        }
-
         timerJob?.cancel()
-        val reps = current.repCount
-        val durationSec = current.elapsedSeconds
+        val snapshot = sessionManager.claimForCompletion() ?: return
+        lastRetrySnapshot = snapshot
+        submitSnapshot(snapshot)
+    }
 
-        if (reps <= 0) {
-            viewModelScope.launch {
-                val balance = container.pointEconomyRepository.getBalanceSnapshot()
-                val capacity = PointEconomyCalculator.totalUnlockCapacityMinutes(
-                    availableScreenTimeMinutes = balance.availableScreenTimeMinutes,
-                    availablePoints = balance.availablePoints
-                )
-                _uiState.update {
-                    it.copy(
-                        lifecycleState = WorkoutLifecycleState.COMPLETED,
-                        completedSummary = CompletedWorkoutSummaryUi(
-                            totalSquats = 0,
-                            pointsEarned = 0L,
-                            durationSeconds = durationSec,
-                            updatedPointsBalance = balance.availablePoints,
-                            updatedUnlockCapacityMinutes = capacity
-                        )
-                    )
-                }
-            }
-            return
-        }
+    fun retrySaveWorkout() {
+        val snapshot = lastRetrySnapshot ?: sessionManager.getPendingRetrySnapshot() ?: return
+        submitSnapshot(snapshot)
+    }
 
-        val sessionKey = workoutSessionKey.ifBlank { "workout_squat_${UUID.randomUUID()}" }
-        val startedAt = workoutStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-        val completedAt = System.currentTimeMillis().coerceAtLeast(startedAt)
-
+    private fun submitSnapshot(snapshot: WorkoutSessionFinalSnapshot) {
         _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
-
         viewModelScope.launch {
-            val result = container.pointEconomyRepository.recordCompletedSquatWorkout(
-                sessionKey = sessionKey,
-                validReps = reps,
-                durationSeconds = durationSec,
-                startedAtEpochMs = startedAt,
-                completedAtEpochMs = completedAt
-            )
-
-            val balanceSnapshot = container.pointEconomyRepository.getBalanceSnapshot()
-            val capacity = PointEconomyCalculator.totalUnlockCapacityMinutes(
-                availableScreenTimeMinutes = balanceSnapshot.availableScreenTimeMinutes,
-                availablePoints = balanceSnapshot.availablePoints
-            )
-
-            val summary = when (result) {
-                is EconomyResult.Success -> CompletedWorkoutSummaryUi(
-                    totalSquats = result.value.session.validReps,
-                    pointsEarned = result.value.session.pointsEarned,
-                    durationSeconds = result.value.session.durationSeconds,
-                    updatedPointsBalance = result.value.updatedBalance.availablePoints,
-                    updatedUnlockCapacityMinutes = capacity
-                )
-                is EconomyResult.DuplicateTransaction -> CompletedWorkoutSummaryUi(
-                    totalSquats = reps,
-                    pointsEarned = PointEconomyCalculator.pointsForSquats(reps),
-                    durationSeconds = durationSec,
-                    updatedPointsBalance = balanceSnapshot.availablePoints,
-                    updatedUnlockCapacityMinutes = capacity
-                )
-                is EconomyResult.InvalidInput -> CompletedWorkoutSummaryUi(
-                    totalSquats = reps,
-                    pointsEarned = 0L,
-                    durationSeconds = durationSec,
-                    updatedPointsBalance = balanceSnapshot.availablePoints,
-                    updatedUnlockCapacityMinutes = capacity,
-                    errorMessage = result.reason
-                )
-                is EconomyResult.StorageError -> CompletedWorkoutSummaryUi(
-                    totalSquats = reps,
-                    pointsEarned = 0L,
-                    durationSeconds = durationSec,
-                    updatedPointsBalance = balanceSnapshot.availablePoints,
-                    updatedUnlockCapacityMinutes = capacity,
-                    errorMessage = "Could not save workout points. Please try again."
-                )
-                is EconomyResult.ActiveSessionExists,
-                is EconomyResult.InsufficientPoints,
-                is EconomyResult.InsufficientScreenTime -> CompletedWorkoutSummaryUi(
-                    totalSquats = reps,
-                    pointsEarned = 0L,
-                    durationSeconds = durationSec,
-                    updatedPointsBalance = balanceSnapshot.availablePoints,
-                    updatedUnlockCapacityMinutes = capacity
-                )
+            val summary = persistAndSummarizeWorkout(container, snapshot)
+            if (!summary.canRetrySave) {
+                lastRetrySnapshot = null
             }
-
-            _uiState.update {
-                it.copy(
-                    lifecycleState = WorkoutLifecycleState.COMPLETED,
-                    completedSummary = summary
+            val completedState = sessionManager.markCompleted()
+            _uiState.update { current ->
+                current.fromSessionState(completedState).copy(
+                    completedSummary = CompletedWorkoutSummaryUi(
+                        totalSquats = summary.verifiedUnits,
+                        pointsEarned = summary.pointsEarned,
+                        durationSeconds = summary.durationSeconds,
+                        updatedPointsBalance = summary.updatedPointsBalance,
+                        updatedUnlockCapacityMinutes = summary.updatedUnlockCapacityMinutes,
+                        errorMessage = summary.errorMessage,
+                        capNotice = summary.capNotice,
+                        canRetrySave = summary.canRetrySave,
+                    )
                 )
             }
         }
@@ -310,33 +207,16 @@ class SquatWorkoutViewModel(
 
     fun resetToReadyPreview() {
         timerJob?.cancel()
-        synchronized(detectorLock) {
-            stateMachine.resetSession()
-        }
-        _uiState.update {
-            it.copy(
-                lifecycleState = WorkoutLifecycleState.READY_PREVIEW,
-                repCount = 0,
-                pointsEarned = 0L,
-                elapsedSeconds = 0,
-                sessionProgressRatio = 0f,
-                phase = SquatPhase.STANDING,
-                depthProgress = 0f,
-                guidanceMessage = "Position yourself in the frame.",
+        lastRetrySnapshot = null
+        val sessionState = sessionManager.resetToReadyPreview()
+        _uiState.update { current ->
+            current.fromSessionState(sessionState).copy(
                 completedSummary = null
             )
         }
     }
 
-    fun createAppSettingsIntent(): Intent {
-        val app = getApplication<Application>()
-        return Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", app.packageName, null)
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-    }
+    fun createAppSettingsIntent(): Intent = buildAppSettingsIntent(getApplication())
 
     private fun startDurationTicker() {
         timerJob?.cancel()
@@ -344,21 +224,35 @@ class SquatWorkoutViewModel(
             while (isActive && _uiState.value.lifecycleState == WorkoutLifecycleState.ACTIVE) {
                 delay(1_000L)
                 if (_uiState.value.lifecycleState == WorkoutLifecycleState.ACTIVE) {
-                    _uiState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+                    val sessionState = sessionManager.tickSecond()
+                    _uiState.update { current ->
+                        current.copy(elapsedSeconds = sessionState.elapsedSeconds)
+                    }
                 }
             }
         }
     }
 
-    private fun checkCameraPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            getApplication(),
-            Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
+    private fun SquatWorkoutUiState.fromSessionState(session: WorkoutSessionState): SquatWorkoutUiState {
+        val detection = session.detection
+        val resolvedPhase = SquatPhase.entries.firstOrNull { it.label == detection.phaseLabel }
+            ?: SquatPhase.STANDING
+        return copy(
+            lifecycleState = session.stage.toUiLifecycleState(),
+            repCount = detection.repCount,
+            pointsEarned = detection.pointsEarned,
+            elapsedSeconds = session.elapsedSeconds,
+            sessionProgressRatio = session.sessionProgressRatio,
+            phase = resolvedPhase,
+            trackingStatus = detection.trackingStatus,
+            depthProgress = detection.movementProgress,
+            guidanceMessage = detection.guidanceMessage,
+            repPulseCounter = session.repPulseCounter,
+            skeleton = detection.skeleton,
+        )
     }
 
     override fun onCleared() {
         timerJob?.cancel()
-        super.onCleared()
     }
 }

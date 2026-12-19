@@ -1,22 +1,18 @@
 package com.probob.ctrlphone.ui.workout
 
-import android.Manifest
 import android.app.Application
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.probob.ctrlphone.AppContainer
-import com.probob.ctrlphone.domain.economy.EconomyResult
-import com.probob.ctrlphone.domain.economy.PointEconomyCalculator
+import com.probob.ctrlphone.data.security.AndroidClockSource
+import com.probob.ctrlphone.domain.model.PendingWorkoutStatus
 import com.probob.ctrlphone.domain.workout.NormalizedPoseSkeleton
 import com.probob.ctrlphone.domain.workout.PoseFrame
 import com.probob.ctrlphone.domain.workout.PoseTrackingStatus
 import com.probob.ctrlphone.domain.workout.PushUpPhase
 import com.probob.ctrlphone.domain.workout.PushUpRepStateMachine
+import com.probob.ctrlphone.domain.workout.WorkoutSessionFinalSnapshot
 import com.probob.ctrlphone.domain.workout.WorkoutSessionManager
 import com.probob.ctrlphone.domain.workout.WorkoutSessionStage
 import com.probob.ctrlphone.domain.workout.WorkoutSessionState
@@ -36,6 +32,8 @@ data class CompletedPushUpSummaryUi(
     val updatedPointsBalance: Long,
     val updatedUnlockCapacityMinutes: Int,
     val errorMessage: String? = null,
+    val capNotice: String? = null,
+    val canRetrySave: Boolean = false,
 )
 
 data class PushUpWorkoutUiState(
@@ -75,14 +73,17 @@ class PushUpWorkoutViewModel(
 
     private val sessionManager = WorkoutSessionManager(
         detector = PushUpRepStateMachine(),
+        clock = AndroidClockSource::currentEpochMs,
+        monotonicClock = AndroidClockSource::monotonicElapsedMs,
     )
 
     private val _uiState = MutableStateFlow(
-        PushUpWorkoutUiState(hasCameraPermission = checkCameraPermission())
+        PushUpWorkoutUiState(hasCameraPermission = hasCameraPermission(application))
     )
     val uiState: StateFlow<PushUpWorkoutUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var lastRetrySnapshot: WorkoutSessionFinalSnapshot? = null
 
     init {
         viewModelScope.launch {
@@ -112,7 +113,7 @@ class PushUpWorkoutViewModel(
     }
 
     fun refreshCameraPermission() {
-        val granted = checkCameraPermission()
+        val granted = hasCameraPermission(getApplication())
         _uiState.update { current ->
             current.copy(
                 hasCameraPermission = granted,
@@ -140,6 +141,7 @@ class PushUpWorkoutViewModel(
     }
 
     fun startWorkout() {
+        lastRetrySnapshot = null
         val sessionState = sessionManager.start()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
@@ -158,6 +160,9 @@ class PushUpWorkoutViewModel(
                 guidanceMessage = "Workout paused.",
             )
         }
+        viewModelScope.launch {
+            checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
+        }
     }
 
     fun resumeWorkout() {
@@ -165,7 +170,7 @@ class PushUpWorkoutViewModel(
         val sessionState = sessionManager.resume()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
-                guidanceMessage = "Get back into plank position.",
+                guidanceMessage = "Get back into push-up position.",
             )
         }
         startDurationTicker()
@@ -173,6 +178,7 @@ class PushUpWorkoutViewModel(
 
     fun onPoseFrame(frame: PoseFrame) {
         if (_uiState.value.showSetupGuide) return
+        val prevReps = _uiState.value.repCount
         val sessionState = sessionManager.processFrame(frame)
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
@@ -180,84 +186,45 @@ class PushUpWorkoutViewModel(
                 frameHeight = frame.imageHeight,
             )
         }
+        if (sessionState.detection.repCount > prevReps && sessionState.stage == WorkoutSessionStage.ACTIVE) {
+            viewModelScope.launch {
+                checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
+            }
+        }
     }
 
     fun endWorkout() {
         timerJob?.cancel()
         val snapshot = sessionManager.claimForCompletion() ?: return
+        lastRetrySnapshot = snapshot
+        submitSnapshot(snapshot)
+    }
 
-        if (snapshot.validReps <= 0) {
-            _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
-            viewModelScope.launch {
-                val balance = container.workoutRepository.getBalanceAndCapacity()
-                val completedState = sessionManager.markCompleted()
-                _uiState.update { current ->
-                    current.fromSessionState(completedState).copy(
-                        completedSummary = CompletedPushUpSummaryUi(
-                            totalPushUps = 0,
-                            pointsEarned = 0L,
-                            durationSeconds = snapshot.durationSeconds,
-                            updatedPointsBalance = balance.availablePoints,
-                            updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-                        )
-                    )
-                }
-            }
-            return
-        }
+    fun retrySaveWorkout() {
+        val snapshot = lastRetrySnapshot ?: sessionManager.getPendingRetrySnapshot() ?: return
+        submitSnapshot(snapshot)
+    }
 
+    private fun submitSnapshot(snapshot: WorkoutSessionFinalSnapshot) {
         _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
-
         viewModelScope.launch {
-            val result = container.workoutRepository.saveCompletedWorkout(snapshot)
-            val balance = container.workoutRepository.getBalanceAndCapacity()
-
-            val summary = when (result) {
-                is EconomyResult.Success -> CompletedPushUpSummaryUi(
-                    totalPushUps = result.value.session.validReps,
-                    pointsEarned = result.value.session.pointsEarned,
-                    durationSeconds = result.value.session.durationSeconds,
-                    updatedPointsBalance = result.value.updatedBalance.availablePoints,
-                    updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-                )
-                is EconomyResult.DuplicateTransaction -> CompletedPushUpSummaryUi(
-                    totalPushUps = snapshot.validReps,
-                    pointsEarned = PointEconomyCalculator.pointsForPushUps(snapshot.validReps),
-                    durationSeconds = snapshot.durationSeconds,
-                    updatedPointsBalance = balance.availablePoints,
-                    updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-                )
-                is EconomyResult.InvalidInput -> CompletedPushUpSummaryUi(
-                    totalPushUps = snapshot.validReps,
-                    pointsEarned = 0L,
-                    durationSeconds = snapshot.durationSeconds,
-                    updatedPointsBalance = balance.availablePoints,
-                    updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-                    errorMessage = result.reason,
-                )
-                is EconomyResult.StorageError -> CompletedPushUpSummaryUi(
-                    totalPushUps = snapshot.validReps,
-                    pointsEarned = 0L,
-                    durationSeconds = snapshot.durationSeconds,
-                    updatedPointsBalance = balance.availablePoints,
-                    updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-                    errorMessage = "Could not save workout points. Please try again.",
-                )
-                is EconomyResult.ActiveSessionExists,
-                is EconomyResult.InsufficientPoints,
-                is EconomyResult.InsufficientScreenTime -> CompletedPushUpSummaryUi(
-                    totalPushUps = snapshot.validReps,
-                    pointsEarned = 0L,
-                    durationSeconds = snapshot.durationSeconds,
-                    updatedPointsBalance = balance.availablePoints,
-                    updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-                )
+            val summary = persistAndSummarizeWorkout(container, snapshot)
+            if (!summary.canRetrySave) {
+                lastRetrySnapshot = null
             }
-
             val completedState = sessionManager.markCompleted()
             _uiState.update { current ->
                 current.fromSessionState(completedState).copy(
-                    completedSummary = summary,
+                    completedSummary = CompletedPushUpSummaryUi(
+                        totalPushUps = summary.verifiedUnits,
+                        pointsEarned = summary.pointsEarned,
+                        durationSeconds = summary.durationSeconds,
+                        updatedPointsBalance = summary.updatedPointsBalance,
+                        updatedUnlockCapacityMinutes = summary.updatedUnlockCapacityMinutes,
+                        errorMessage = summary.errorMessage,
+                        capNotice = summary.capNotice,
+                        canRetrySave = summary.canRetrySave,
+                    ),
                 )
             }
         }
@@ -265,6 +232,7 @@ class PushUpWorkoutViewModel(
 
     fun resetToReadyPreview() {
         timerJob?.cancel()
+        lastRetrySnapshot = null
         val sessionState = sessionManager.resetToReadyPreview()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
@@ -273,15 +241,7 @@ class PushUpWorkoutViewModel(
         }
     }
 
-    fun createAppSettingsIntent(): Intent {
-        val app = getApplication<Application>()
-        return Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", app.packageName, null),
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-    }
+    fun createAppSettingsIntent(): Intent = buildAppSettingsIntent(getApplication())
 
     private fun startDurationTicker() {
         timerJob?.cancel()
@@ -316,21 +276,6 @@ class PushUpWorkoutViewModel(
             repPulseCounter = session.repPulseCounter,
             skeleton = detection.skeleton,
         )
-    }
-
-    private fun WorkoutSessionStage.toUiLifecycleState(): WorkoutLifecycleState = when (this) {
-        WorkoutSessionStage.READY_PREVIEW -> WorkoutLifecycleState.READY_PREVIEW
-        WorkoutSessionStage.ACTIVE -> WorkoutLifecycleState.ACTIVE
-        WorkoutSessionStage.PAUSED -> WorkoutLifecycleState.PAUSED
-        WorkoutSessionStage.SAVING -> WorkoutLifecycleState.SAVING
-        WorkoutSessionStage.COMPLETED -> WorkoutLifecycleState.COMPLETED
-    }
-
-    private fun checkCameraPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            getApplication(),
-            Manifest.permission.CAMERA,
-        ) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onCleared() {

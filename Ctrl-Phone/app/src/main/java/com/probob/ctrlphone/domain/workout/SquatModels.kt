@@ -23,6 +23,8 @@ data class PoseFrame(
     val rightKnee: BodyPoint2D? = null,
     val leftAnkle: BodyPoint2D? = null,
     val rightAnkle: BodyPoint2D? = null,
+    /** Optional unique sequence or hardware ID used to prevent duplicate frame processing. */
+    val frameId: Long = 0L,
 )
 
 enum class SquatPhase(val label: String) {

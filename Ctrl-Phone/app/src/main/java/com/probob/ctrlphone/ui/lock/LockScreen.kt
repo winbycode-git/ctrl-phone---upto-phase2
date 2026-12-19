@@ -186,7 +186,7 @@ fun LockScreen(
                     Spacer(Modifier.height(16.dp))
 
                     Text(
-                        text = "UNLOCK DURATION (1 MIN = ${EconomyConfig.POINTS_PER_MINUTE} PTS)",
+                        text = "UNLOCK DURATION (1 MIN = ${state.pointsPerMinute} PTS)",
                         style = ReplockTextStyles.MonoBadge,
                         color = ReplockColors.TextSecondary
                     )
@@ -250,7 +250,7 @@ fun LockScreen(
                 val unlockLabel = if (state.canUnlockSelectedDuration) {
                     "Unlock ${state.targetAppName} (${state.selectedDurationMinutes}m)"
                 } else {
-                    "Earn ${state.selectedDurationMinutes * EconomyConfig.POINTS_PER_MINUTE} pts to unlock ${state.selectedDurationMinutes}m"
+                    "Earn ${state.selectedDurationMinutes * state.pointsPerMinute} pts to unlock ${state.selectedDurationMinutes}m"
                 }
 
                 ReplockSecondaryButton(

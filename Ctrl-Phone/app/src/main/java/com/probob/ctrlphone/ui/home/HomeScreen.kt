@@ -43,7 +43,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.probob.ctrlphone.data.local.db.entity.SelectedAppEntity
 import com.probob.ctrlphone.data.local.db.entity.UnlockSessionEntity
-import com.probob.ctrlphone.domain.economy.EconomyConfig
 import com.probob.ctrlphone.domain.model.CommitmentStatus
 import com.probob.ctrlphone.domain.model.GuardHealth
 import com.probob.ctrlphone.ui.components.AppIconBadge
@@ -56,6 +55,9 @@ import com.probob.ctrlphone.ui.components.ReplockStatusPill
 import com.probob.ctrlphone.ui.components.StatsLedgerSheet
 import com.probob.ctrlphone.ui.theme.ReplockColors
 import com.probob.ctrlphone.ui.theme.ReplockTextStyles
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 @Composable
@@ -136,11 +138,85 @@ fun HomeScreen(
             }
         }
 
+        if (state.balanceIntegrityWarning != null) {
+            item {
+                ReplockCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = ReplockIcons.Warning,
+                            contentDescription = null,
+                            tint = ReplockColors.Warning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = state.balanceIntegrityWarning.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ReplockColors.Warning,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        val recoverable = state.recoverableWorkout
+        if (recoverable != null) {
+            item {
+                ReplockCard(
+                    highlightAccent = true,
+                    contentPadding = PaddingValues(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "INTERRUPTED WORKOUT RECOVERED",
+                            style = ReplockTextStyles.MonoBadge,
+                            color = ReplockColors.PrimaryAccent
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${recoverable.validReps} ${recoverable.exerciseType.unitLabel} of ${recoverable.exerciseType.displayName} were saved before the session closed.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ReplockColors.TextSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ReplockPrimaryButton(
+                            text = "Claim Points",
+                            icon = ReplockIcons.Bolt,
+                            onClick = { viewModel.claimRecoverableWorkout(recoverable.sessionKey) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ReplockSecondaryButton(
+                            text = "Dismiss",
+                            onClick = { viewModel.dismissRecoverableWorkout(recoverable.sessionKey) },
+                            modifier = Modifier.weight(0.75f)
+                        )
+                    }
+                }
+            }
+        }
+
         // Points Card
         item {
             PointsOverviewCard(
                 availablePoints = state.availablePoints,
                 pointsEarnedToday = state.pointsEarnedToday,
+                dailyPointCap = state.dailyPointCap,
+                remainingDailyCapacity = state.remainingDailyCapacity,
+                expiringSoonPoints = state.expiringSoonPoints,
+                nextExpiryEpochMs = state.nextExpiryEpochMs,
                 progressRatio = state.dailyProgressRatio
             )
         }
@@ -152,6 +228,7 @@ fun HomeScreen(
                 totalEarnedMinutes = state.totalEarnedScreenTimeMinutes,
                 unlockBalanceMinutes = state.unlockBalanceMinutes,
                 availablePoints = state.availablePoints,
+                pointsPerMinute = state.pointsPerMinute,
                 onExchangeFiveMin = { viewModel.exchangePointsForMinutes(5) }
             )
         }
@@ -345,9 +422,17 @@ private fun GuardStatusBanner(
 private fun PointsOverviewCard(
     availablePoints: Long,
     pointsEarnedToday: Long,
+    dailyPointCap: Long,
+    remainingDailyCapacity: Long,
+    expiringSoonPoints: Long,
+    nextExpiryEpochMs: Long?,
     progressRatio: Float
 ) {
     val pct = (progressRatio * 100f).roundToInt()
+    val expiryFormatter = remember { DateTimeFormatter.ofPattern("MMM d · HH:mm") }
+    val nextExpiryLabel = nextExpiryEpochMs?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(expiryFormatter)
+    }
 
     ReplockCard(highlightAccent = true) {
         Row(
@@ -360,7 +445,7 @@ private fun PointsOverviewCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "AVAILABLE POINTS",
+                    text = "AVAILABLE BALANCE",
                     style = ReplockTextStyles.MonoBadge,
                     color = ReplockColors.PrimaryAccent
                 )
@@ -373,19 +458,23 @@ private fun PointsOverviewCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "$pointsEarnedToday / ${EconomyConfig.DAILY_POINT_GOAL} pts today",
+                        text = "$pointsEarnedToday / $dailyPointCap pts today",
                         style = MaterialTheme.typography.bodyLarge,
                         color = ReplockColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (pointsEarnedToday == 0L) {
-                            "Complete squats, push-ups, planks, or jumping jacks to earn points"
+                        text = if (remainingDailyCapacity <= 0L) {
+                            "Daily cap reached · resets at midnight"
                         } else {
-                            "Daily movement target $pct% complete"
+                            "$remainingDailyCapacity pts remaining today"
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ReplockColors.TextSecondary
+                        color = if (remainingDailyCapacity <= 0L) {
+                            ReplockColors.Warning
+                        } else {
+                            ReplockColors.SecondaryAccent
+                        }
                     )
                 }
             }
@@ -395,11 +484,98 @@ private fun PointsOverviewCard(
             ReplockProgressRing(
                 progress = progressRatio,
                 centerPrimaryText = "$pct%",
-                centerSecondaryText = "TODAY",
+                centerSecondaryText = "DAILY CAP",
                 ringSize = 114.dp,
                 strokeWidth = 9.dp
             )
         }
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            EconomySummaryBadge(
+                label = "TODAY'S POINTS",
+                value = "+$pointsEarnedToday",
+                valueColor = ReplockColors.PrimaryAccent,
+                modifier = Modifier.weight(1f)
+            )
+            EconomySummaryBadge(
+                label = "REMAINING",
+                value = "$remainingDailyCapacity pts",
+                valueColor = if (remainingDailyCapacity > 0L) ReplockColors.SecondaryAccent else ReplockColors.Warning,
+                modifier = Modifier.weight(1f)
+            )
+            EconomySummaryBadge(
+                label = "EXPIRING 24H",
+                value = "$expiringSoonPoints pts",
+                valueColor = if (expiringSoonPoints > 0L) ReplockColors.Warning else ReplockColors.TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (expiringSoonPoints > 0L && nextExpiryLabel != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ReplockColors.Warning.copy(alpha = 0.12f))
+                    .border(1.dp, ReplockColors.Warning.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = ReplockIcons.Warning,
+                    contentDescription = null,
+                    tint = ReplockColors.Warning,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "$expiringSoonPoints pts expiring soon · next at $nextExpiryLabel",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ReplockColors.Warning,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EconomySummaryBadge(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(ReplockColors.CardElevated)
+            .border(1.dp, ReplockColors.Border, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = ReplockTextStyles.MonoBadge,
+            color = ReplockColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = valueColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -409,9 +585,11 @@ private fun ScreenTimeCard(
     totalEarnedMinutes: Int,
     unlockBalanceMinutes: Int,
     availablePoints: Long,
+    pointsPerMinute: Long,
     onExchangeFiveMin: () -> Unit
 ) {
-    val canExchange5Min = availablePoints >= EconomyConfig.POINTS_PER_MINUTE * 5L
+    val fiveMinCost = pointsPerMinute * 5L
+    val canExchange5Min = availablePoints >= fiveMinCost
 
     ReplockCard {
         Row(
@@ -425,7 +603,7 @@ private fun ScreenTimeCard(
                 color = ReplockColors.TextSecondary
             )
             Text(
-                text = "${EconomyConfig.POINTS_PER_MINUTE} PTS = 1 MIN",
+                text = "$pointsPerMinute PTS = 1 MIN",
                 style = ReplockTextStyles.MonoBadge,
                 color = ReplockColors.SecondaryAccent
             )
@@ -460,7 +638,7 @@ private fun ScreenTimeCard(
         if (canExchange5Min) {
             Spacer(Modifier.height(14.dp))
             ReplockSecondaryButton(
-                text = "Exchange ${EconomyConfig.POINTS_PER_MINUTE * 5L} pts -> +5 min",
+                text = "Exchange $fiveMinCost pts -> +5 min",
                 onClick = onExchangeFiveMin,
                 accentTint = ReplockColors.PrimaryAccent,
                 modifier = Modifier.fillMaxWidth()

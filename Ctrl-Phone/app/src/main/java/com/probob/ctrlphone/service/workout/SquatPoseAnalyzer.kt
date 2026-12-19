@@ -11,10 +11,16 @@ import com.google.mlkit.vision.pose.PoseDetector
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import com.probob.ctrlphone.domain.workout.PoseFrame
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Efficient CameraX ImageAnalysis analyzer backed by ML Kit on-device Pose Detection.
- * Skips redundant inference while paused and avoids frame buildup with an atomic busy gate.
+ *
+ * Phase 6 hardening:
+ * - Uses monotonic [SystemClock.elapsedRealtime] timestamps so device clock changes cannot
+ *   distort hold timers, cooldowns, or frame order.
+ * - Deduplicates repeated camera frames by hardware timestamp (`imageInfo.timestamp`) and
+ *   attaches a strictly increasing [frameSequence] ID to every emitted [PoseFrame].
  */
 class SquatPoseAnalyzer(
     private val isPausedProvider: () -> Boolean,
@@ -30,9 +36,11 @@ class SquatPoseAnalyzer(
 
     private val isProcessing = AtomicBoolean(false)
     private val isReleased = AtomicBoolean(false)
+    private val lastHardwareTimestampNs = AtomicLong(Long.MIN_VALUE)
+    private val frameSequence = AtomicLong(0L)
 
     @Volatile
-    private var lastSkippedInferenceMs: Long = 0L
+    private var lastAcceptedElapsedMs: Long = 0L
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
@@ -53,14 +61,31 @@ class SquatPoseAnalyzer(
             return
         }
 
-        val nowMs = SystemClock.elapsedRealtime()
-        // Mild throttle floor (~25 FPS max) keeps thermals cool without losing squat accuracy
-        if (nowMs - lastSkippedInferenceMs < MIN_FRAME_INTERVAL_MS) {
+        // Deduplicate repeated hardware camera frames (same sensor timestamp)
+        val hardwareTsNs = imageProxy.imageInfo.timestamp
+        if (hardwareTsNs > 0L) {
+            val prevHardwareTs = lastHardwareTimestampNs.get()
+            if (hardwareTsNs <= prevHardwareTs) {
+                isProcessing.set(false)
+                imageProxy.close()
+                return
+            }
+        }
+
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        // Mild throttle floor (~25 FPS max) keeps thermals cool without losing accuracy
+        if (nowElapsedMs <= lastAcceptedElapsedMs ||
+            nowElapsedMs - lastAcceptedElapsedMs < MIN_FRAME_INTERVAL_MS
+        ) {
             isProcessing.set(false)
             imageProxy.close()
             return
         }
-        lastSkippedInferenceMs = nowMs
+        lastAcceptedElapsedMs = nowElapsedMs
+        if (hardwareTsNs > 0L) {
+            lastHardwareTimestampNs.set(hardwareTsNs)
+        }
+        val frameId = frameSequence.incrementAndGet()
 
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
         val rawWidth = imageProxy.width
@@ -75,7 +100,8 @@ class SquatPoseAnalyzer(
                         rawWidth = rawWidth,
                         rawHeight = rawHeight,
                         rotationDegrees = rotationDegrees,
-                        timestampMs = System.currentTimeMillis()
+                        timestampMs = nowElapsedMs,
+                        frameId = frameId
                     )
                     onPoseFrame(frame)
                 }

@@ -37,6 +37,7 @@ import com.probob.ctrlphone.data.local.db.entity.DailyProgressEntity
 import com.probob.ctrlphone.data.local.db.entity.PointTransactionEntity
 import com.probob.ctrlphone.domain.economy.EconomyConfig
 import com.probob.ctrlphone.domain.exercise.ExerciseType
+import com.probob.ctrlphone.domain.model.TransactionType
 import com.probob.ctrlphone.ui.theme.ReplockColors
 import com.probob.ctrlphone.ui.theme.ReplockTextStyles
 import java.time.Instant
@@ -202,7 +203,7 @@ fun StatsLedgerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ReplockStatusPill(
-                    label = "PHASE 1 LEDGER",
+                    label = "ECONOMY LEDGER",
                     accentColor = ReplockColors.SecondaryAccent
                 )
                 Text(
@@ -233,8 +234,8 @@ fun StatsLedgerSheet(
                     modifier = Modifier.weight(1f)
                 )
                 LedgerMiniStat(
-                    label = "UNLOCKS",
-                    value = "${todayProgress.unlockedSessionsCount}",
+                    label = "EXPIRED",
+                    value = "${todayProgress.expiredPoints} pts",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -273,12 +274,13 @@ fun StatsLedgerSheet(
                         val timestamp = Instant.ofEpochMilli(tx.createdAtEpochMs)
                             .atZone(ZoneId.systemDefault())
                             .format(timeFormatter)
-                        val deltaColor = if (tx.pointsDelta >= 0L) {
-                            ReplockColors.SecondaryAccent
-                        } else {
-                            ReplockColors.TextPrimary
+                        val deltaColor = when {
+                            tx.type == TransactionType.EXPIRE_POINTS -> ReplockColors.Warning
+                            tx.pointsDelta >= 0L -> ReplockColors.SecondaryAccent
+                            else -> ReplockColors.TextPrimary
                         }
                         val deltaLabel = when {
+                            tx.type == TransactionType.EXPIRE_POINTS -> "${tx.pointsDelta} exp"
                             tx.pointsDelta > 0L -> "+${tx.pointsDelta} pts"
                             tx.pointsDelta < 0L -> "${tx.pointsDelta} pts"
                             tx.minutesDelta < 0 -> "${tx.minutesDelta} min"

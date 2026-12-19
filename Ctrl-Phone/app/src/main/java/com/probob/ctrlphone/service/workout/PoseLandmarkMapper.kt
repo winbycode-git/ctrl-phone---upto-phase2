@@ -12,7 +12,8 @@ object PoseLandmarkMapper {
         rawWidth: Int,
         rawHeight: Int,
         rotationDegrees: Int,
-        timestampMs: Long
+        timestampMs: Long,
+        frameId: Long = 0L
     ): PoseFrame {
         val isRotated = rotationDegrees == 90 || rotationDegrees == 270
         val uprightWidth = if (isRotated) rawHeight else rawWidth
@@ -44,6 +45,7 @@ object PoseLandmarkMapper {
             rightKnee = mapLandmark(PoseLandmark.RIGHT_KNEE),
             leftAnkle = mapLandmark(PoseLandmark.LEFT_ANKLE),
             rightAnkle = mapLandmark(PoseLandmark.RIGHT_ANKLE),
+            frameId = frameId,
         )
     }
 }

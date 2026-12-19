@@ -8,6 +8,7 @@ import com.probob.ctrlphone.AppContainer
 import com.probob.ctrlphone.data.local.db.entity.CommitmentEntity
 import com.probob.ctrlphone.data.local.prefs.UserPreferences
 import com.probob.ctrlphone.domain.economy.EconomyConfig
+import com.probob.ctrlphone.domain.economy.EconomySettings
 import com.probob.ctrlphone.domain.model.BlockingMethod
 import com.probob.ctrlphone.domain.model.GuardHealth
 import com.probob.ctrlphone.domain.model.PermissionStatusSnapshot
@@ -25,6 +26,7 @@ data class SettingsUiState(
     val permissions: PermissionStatusSnapshot = PermissionStatusSnapshot(false, false, false, true),
     val guardHealth: GuardHealth = GuardHealth.NO_APPS_SELECTED,
     val commitment: CommitmentEntity = CommitmentEntity(),
+    val economySettings: EconomySettings = EconomySettings.defaults(),
     val isEmergencyPaused: Boolean = false
 )
 
@@ -39,8 +41,9 @@ class SettingsViewModel(
         container.appBlockerRepository.preferencesFlow,
         container.appSelectionRepository.observeSelectedApps(),
         permissionsFlow,
-        container.pointEconomyRepository.observeCommitment()
-    ) { prefs, selectedApps, permissions, commitment ->
+        container.pointEconomyRepository.observeCommitment(),
+        container.pointEconomyRepository.observeEconomySettings()
+    ) { prefs, selectedApps, permissions, commitment, economySettings ->
         val nowMs = System.currentTimeMillis()
         SettingsUiState(
             preferences = prefs,
@@ -53,6 +56,7 @@ class SettingsViewModel(
                 nowMs = nowMs
             ),
             commitment = commitment,
+            economySettings = economySettings,
             isEmergencyPaused = prefs.isEmergencyPaused(nowMs)
         )
     }.stateIn(

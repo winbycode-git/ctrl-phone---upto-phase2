@@ -436,6 +436,7 @@ internal fun WorkoutCompletionView(
     returnButtonLabel: String,
     onReturn: () -> Unit,
     onWorkoutAgain: () -> Unit,
+    onRetrySave: (() -> Unit)? = null,
 ) {
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
@@ -520,6 +521,15 @@ internal fun WorkoutCompletionView(
                     textAlign = TextAlign.Center,
                 )
 
+                if (summary.capNotice != null) {
+                    Text(
+                        text = summary.capNotice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ReplockColors.Warning,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
                 if (summary.errorMessage != null) {
                     Text(
                         text = summary.errorMessage,
@@ -599,6 +609,14 @@ internal fun WorkoutCompletionView(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (summary.canRetrySave && onRetrySave != null) {
+                    ReplockPrimaryButton(
+                        text = "Retry Save",
+                        icon = ReplockIcons.Bolt,
+                        onClick = onRetrySave,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 ReplockPrimaryButton(
                     text = returnButtonLabel,
                     icon = ReplockIcons.Home,

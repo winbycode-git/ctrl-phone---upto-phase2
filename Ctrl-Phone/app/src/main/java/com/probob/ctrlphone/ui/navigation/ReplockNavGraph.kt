@@ -34,6 +34,8 @@ import com.probob.ctrlphone.ui.lock.LockScreen
 import com.probob.ctrlphone.ui.lock.LockViewModel
 import com.probob.ctrlphone.ui.onboarding.OnboardingScreen
 import com.probob.ctrlphone.ui.onboarding.OnboardingViewModel
+import com.probob.ctrlphone.ui.settings.EconomySettingsScreen
+import com.probob.ctrlphone.ui.settings.EconomySettingsViewModel
 import com.probob.ctrlphone.ui.settings.SettingsScreen
 import com.probob.ctrlphone.ui.settings.SettingsViewModel
 import com.probob.ctrlphone.ui.splash.SplashScreen
@@ -57,6 +59,7 @@ object ReplockRoutes {
     const val HOME = "home"
     const val APPS = "apps"
     const val SETTINGS = "settings"
+    const val ECONOMY_SETTINGS = "economy_settings"
     const val WORKOUT_SELECTION = "workout_selection"
     const val WORKOUT = "workout_squat"
     const val WORKOUT_PUSH_UP = "workout_push_up"
@@ -180,7 +183,20 @@ fun ReplockAppRoot() {
                                     appName = "Sample Restricted App"
                                 )
                             )
+                        },
+                        onOpenEconomySettings = {
+                            navController.navigate(ReplockRoutes.ECONOMY_SETTINGS) {
+                                launchSingleTop = true
+                            }
                         }
+                    )
+                }
+
+                composable(ReplockRoutes.ECONOMY_SETTINGS) {
+                    val vm: EconomySettingsViewModel = viewModel(factory = factory)
+                    EconomySettingsScreen(
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 

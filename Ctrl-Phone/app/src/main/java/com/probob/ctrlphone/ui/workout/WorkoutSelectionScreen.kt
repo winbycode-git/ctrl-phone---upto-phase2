@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.probob.ctrlphone.domain.economy.EconomyConfig
 import com.probob.ctrlphone.domain.exercise.ExerciseDefinition
 import com.probob.ctrlphone.domain.exercise.ExerciseType
 import com.probob.ctrlphone.ui.components.ReplockCard
@@ -137,7 +136,7 @@ fun WorkoutSelectionScreen(
 
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "${EconomyConfig.POINTS_PER_MINUTE} PTS = 1 MIN",
+                            text = "${state.pointsPerMinute} PTS = 1 MIN",
                             style = ReplockTextStyles.MonoBadge,
                             color = ReplockColors.TextSecondary,
                         )
@@ -147,6 +146,33 @@ fun WorkoutSelectionScreen(
                             color = ReplockColors.SecondaryAccent,
                         )
                     }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "TODAY: ${state.earnedToday} / ${state.dailyPointCap} PTS",
+                        style = ReplockTextStyles.MonoBadge,
+                        color = ReplockColors.TextSecondary,
+                    )
+                    Text(
+                        text = if (state.remainingDailyCapacity <= 0L) {
+                            "DAILY CAP REACHED"
+                        } else {
+                            "${state.remainingDailyCapacity} PTS LEFT TODAY"
+                        },
+                        style = ReplockTextStyles.MonoBadge,
+                        color = if (state.remainingDailyCapacity <= 0L) {
+                            ReplockColors.Warning
+                        } else {
+                            ReplockColors.SecondaryAccent
+                        },
+                    )
                 }
             }
         }

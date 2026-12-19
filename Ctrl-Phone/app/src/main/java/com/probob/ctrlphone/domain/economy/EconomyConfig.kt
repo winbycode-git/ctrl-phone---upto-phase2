@@ -58,4 +58,41 @@ object EconomyConfig {
     /** Realistic Phase 1 empty-state starter values. */
     const val INITIAL_POINTS: Long = 0L
     const val INITIAL_SCREEN_TIME_MINUTES: Int = 0
+
+    // --- Phase 5: Daily Caps, Expiry Policy & Configurable Economy Rules ---
+
+    /** Default configurable daily earning cap across all exercises (matches DAILY_POINT_GOAL). */
+    const val DEFAULT_DAILY_POINT_CAP: Long = DAILY_POINT_GOAL
+    const val MIN_DAILY_POINT_CAP: Long = 50L
+    const val MAX_DAILY_POINT_CAP: Long = 2_000L
+    val DAILY_CAP_PRESETS: List<Long> = listOf(150L, 300L, 500L, 750L, 1_000L)
+
+    /**
+     * Default per-exercise daily cap.
+     * A value of 0 means "no separate per-exercise cap; follow the global daily point cap".
+     */
+    const val DEFAULT_EXERCISE_DAILY_CAP: Long = 0L
+    const val MAX_EXERCISE_DAILY_CAP: Long = 2_000L
+
+    /** Configurable exchange rate bounds (points per 1 minute of unlock screen time). */
+    const val DEFAULT_POINTS_PER_MINUTE: Long = POINTS_PER_MINUTE
+    const val MIN_POINTS_PER_MINUTE: Long = 1L
+    const val MAX_POINTS_PER_MINUTE: Long = 100L
+    val EXCHANGE_RATE_PRESETS: List<Long> = listOf(5L, 10L, 15L, 20L)
+
+    /**
+     * Default point expiry window in local calendar days.
+     * Points minted on day D expire at 00:00 (start of day) on day D + expiryDays in the active timezone.
+     * A value of 0 disables automatic expiration.
+     */
+    const val DEFAULT_POINT_EXPIRY_DAYS: Int = 7
+    const val MIN_POINT_EXPIRY_DAYS: Int = 0
+    const val MAX_POINT_EXPIRY_DAYS: Int = 30
+    val EXPIRY_DAY_PRESETS: List<Int> = listOf(3, 7, 14, 30, 0)
+
+    /** Window used by the dashboard to highlight points expiring soon (24 hours). */
+    const val EXPIRING_SOON_WINDOW_MS: Long = 24L * 60L * 60L * 1_000L
+
+    /** Safe sentinel timestamp for non-expiring point lots (well below Long.MAX_VALUE). */
+    const val NEVER_EXPIRE_EPOCH_MS: Long = Long.MAX_VALUE / 2
 }

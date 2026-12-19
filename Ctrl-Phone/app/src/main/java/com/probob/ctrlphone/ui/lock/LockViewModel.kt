@@ -22,6 +22,7 @@ data class LockUiState(
     val availablePoints: Long = 0L,
     val availableScreenTimeMinutes: Int = 0,
     val unlockCapacityMinutes: Int = 0,
+    val pointsPerMinute: Long = EconomyConfig.DEFAULT_POINTS_PER_MINUTE,
     val selectedDurationMinutes: Int = EconomyConfig.UNLOCK_PRESET_MINUTES.first(),
     val isUnlocking: Boolean = false,
     val feedbackMessage: String? = null
@@ -51,24 +52,33 @@ class LockViewModel(
         Triple(pkg, appName, duration)
     }
 
+    private val economyFlow = combine(
+        container.pointEconomyRepository.observeBalance(),
+        container.pointEconomyRepository.observeDailyEconomySummary()
+    ) { balance, summary ->
+        balance to summary
+    }
+
     val uiState: StateFlow<LockUiState> = combine(
         targetInfoFlow,
-        container.pointEconomyRepository.observeBalance(),
+        economyFlow,
         isUnlockingFlow,
         feedbackFlow
-    ) { targetInfo, balance, unlocking, feedback ->
+    ) { targetInfo, (balance, summary), unlocking, feedback ->
         val (pkg, appName, duration) = targetInfo
         val capacity = PointEconomyCalculator.totalUnlockCapacityMinutes(
             availableScreenTimeMinutes = balance.availableScreenTimeMinutes,
-            availablePoints = balance.availablePoints
+            availablePoints = summary.availablePoints,
+            pointsPerMinute = summary.pointsPerMinute
         )
 
         LockUiState(
             targetPackageName = pkg,
             targetAppName = appName.ifBlank { pkg },
-            availablePoints = balance.availablePoints,
+            availablePoints = summary.availablePoints,
             availableScreenTimeMinutes = balance.availableScreenTimeMinutes,
             unlockCapacityMinutes = capacity,
+            pointsPerMinute = summary.pointsPerMinute,
             selectedDurationMinutes = duration,
             isUnlocking = unlocking,
             feedbackMessage = feedback
@@ -79,6 +89,12 @@ class LockViewModel(
         initialValue = LockUiState()
     )
 
+    init {
+        viewModelScope.launch {
+            container.pointEconomyRepository.reconcileNow()
+        }
+    }
+
     fun setTargetApp(packageName: String, appName: String) {
         val resolvedName = appName.ifBlank {
             if (packageName.isNotBlank()) container.appSelectionRepository.resolveAppLabel(packageName) else "Restricted App"
@@ -86,6 +102,9 @@ class LockViewModel(
         targetPackageFlow.value = packageName
         targetAppNameFlow.value = resolvedName
         feedbackFlow.value = null
+        viewModelScope.launch {
+            container.pointEconomyRepository.reconcileNow()
+        }
     }
 
     fun selectDuration(minutes: Int) {
@@ -135,6 +154,12 @@ class LockViewModel(
                 }
                 is EconomyResult.InsufficientPoints -> {
                     feedbackFlow.value = "Need ${result.required} points (${result.available} available)."
+                }
+                is EconomyResult.DailyCapReached -> {
+                    feedbackFlow.value = "${result.scope} cap reached (${result.earnedToday}/${result.cap} pts)."
+                }
+                is EconomyResult.IntegrityViolation -> {
+                    feedbackFlow.value = result.reason
                 }
                 is EconomyResult.DuplicateTransaction -> {
                     feedbackFlow.value = "Unlock request already processed."

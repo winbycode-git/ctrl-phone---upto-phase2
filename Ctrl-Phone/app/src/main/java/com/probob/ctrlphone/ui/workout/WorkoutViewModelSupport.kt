@@ -10,8 +10,10 @@ import androidx.core.content.ContextCompat
 import com.probob.ctrlphone.AppContainer
 import com.probob.ctrlphone.domain.economy.EconomyResult
 import com.probob.ctrlphone.domain.economy.PointEconomyCalculator
+import com.probob.ctrlphone.domain.model.PendingWorkoutStatus
 import com.probob.ctrlphone.domain.workout.WorkoutSessionFinalSnapshot
 import com.probob.ctrlphone.domain.workout.WorkoutSessionStage
+import com.probob.ctrlphone.domain.workout.WorkoutSessionState
 
 data class ExerciseCompletionSummaryUi(
     val verifiedUnits: Int,
@@ -20,6 +22,8 @@ data class ExerciseCompletionSummaryUi(
     val updatedPointsBalance: Long,
     val updatedUnlockCapacityMinutes: Int,
     val errorMessage: String? = null,
+    val capNotice: String? = null,
+    val canRetrySave: Boolean = false,
 )
 
 internal fun WorkoutSessionStage.toUiLifecycleState(): WorkoutLifecycleState = when (this) {
@@ -46,6 +50,25 @@ internal fun buildAppSettingsIntent(application: Application): Intent {
     }
 }
 
+internal suspend fun checkpointWorkoutState(
+    container: AppContainer,
+    state: WorkoutSessionState,
+    status: PendingWorkoutStatus = PendingWorkoutStatus.IN_PROGRESS,
+) {
+    if (state.sessionKey.isBlank() || state.detection.repCount <= 0 || state.startedAtEpochMs <= 0L) {
+        return
+    }
+    container.workoutRepository.checkpointPendingWorkout(
+        sessionKey = state.sessionKey,
+        exerciseType = state.exerciseType,
+        validReps = state.detection.repCount,
+        durationSeconds = state.elapsedSeconds,
+        startedAtEpochMs = state.startedAtEpochMs,
+        monotonicActiveDurationMs = state.elapsedSeconds.toLong() * 1_000L,
+        status = status,
+    )
+}
+
 internal suspend fun persistAndSummarizeWorkout(
     container: AppContainer,
     snapshot: WorkoutSessionFinalSnapshot,
@@ -61,16 +84,45 @@ internal suspend fun persistAndSummarizeWorkout(
         )
     }
 
+    // Mark snapshot pending before saving so an abrupt kill can recover it safely.
+    container.workoutRepository.checkpointPendingWorkout(
+        sessionKey = snapshot.sessionKey,
+        exerciseType = snapshot.exerciseType,
+        validReps = snapshot.validReps,
+        durationSeconds = snapshot.durationSeconds,
+        startedAtEpochMs = snapshot.startedAtEpochMs,
+        monotonicActiveDurationMs = snapshot.monotonicActiveDurationMs ?: (snapshot.durationSeconds.toLong() * 1_000L),
+        status = PendingWorkoutStatus.PENDING_SUBMIT,
+    )
+
     val result = container.workoutRepository.saveCompletedWorkout(snapshot)
     val balance = container.workoutRepository.getBalanceAndCapacity()
 
     return when (result) {
-        is EconomyResult.Success -> ExerciseCompletionSummaryUi(
-            verifiedUnits = result.value.session.validReps,
-            pointsEarned = result.value.session.pointsEarned,
-            durationSeconds = result.value.session.durationSeconds,
-            updatedPointsBalance = result.value.updatedBalance.availablePoints,
+        is EconomyResult.Success -> {
+            val summary = result.value
+            val capNotice = if (summary.capReached && summary.pointsCapped > 0L) {
+                val scopeLabel = summary.capScope ?: "Daily"
+                "$scopeLabel cap reached — awarded +${summary.session.pointsEarned} of ${summary.pointsRequested} pts."
+            } else {
+                null
+            }
+            ExerciseCompletionSummaryUi(
+                verifiedUnits = summary.session.validReps,
+                pointsEarned = summary.session.pointsEarned,
+                durationSeconds = summary.session.durationSeconds,
+                updatedPointsBalance = summary.updatedBalance.availablePoints,
+                updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
+                capNotice = capNotice,
+            )
+        }
+        is EconomyResult.DailyCapReached -> ExerciseCompletionSummaryUi(
+            verifiedUnits = snapshot.validReps,
+            pointsEarned = 0L,
+            durationSeconds = snapshot.durationSeconds,
+            updatedPointsBalance = balance.availablePoints,
             updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
+            capNotice = "${result.scope} cap reached (${result.earnedToday}/${result.cap} pts). Workout saved without extra points.",
         )
         is EconomyResult.DuplicateTransaction -> ExerciseCompletionSummaryUi(
             verifiedUnits = snapshot.validReps,
@@ -81,6 +133,15 @@ internal suspend fun persistAndSummarizeWorkout(
             durationSeconds = snapshot.durationSeconds,
             updatedPointsBalance = balance.availablePoints,
             updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
+        )
+        is EconomyResult.IntegrityViolation -> ExerciseCompletionSummaryUi(
+            verifiedUnits = snapshot.validReps,
+            pointsEarned = 0L,
+            durationSeconds = snapshot.durationSeconds,
+            updatedPointsBalance = balance.availablePoints,
+            updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
+            errorMessage = result.reason,
+            canRetrySave = result.retryable,
         )
         is EconomyResult.InvalidInput -> ExerciseCompletionSummaryUi(
             verifiedUnits = snapshot.validReps,
@@ -96,7 +157,8 @@ internal suspend fun persistAndSummarizeWorkout(
             durationSeconds = snapshot.durationSeconds,
             updatedPointsBalance = balance.availablePoints,
             updatedUnlockCapacityMinutes = balance.unlockCapacityMinutes,
-            errorMessage = "Could not save workout points. Please try again.",
+            errorMessage = "Could not save workout points right now. Your progress is safely stored — tap Retry Save.",
+            canRetrySave = true,
         )
         is EconomyResult.ActiveSessionExists,
         is EconomyResult.InsufficientPoints,

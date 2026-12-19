@@ -8,6 +8,7 @@ import com.probob.ctrlphone.ui.apps.AppSelectionViewModel
 import com.probob.ctrlphone.ui.home.HomeViewModel
 import com.probob.ctrlphone.ui.lock.LockViewModel
 import com.probob.ctrlphone.ui.onboarding.OnboardingViewModel
+import com.probob.ctrlphone.ui.settings.EconomySettingsViewModel
 import com.probob.ctrlphone.ui.settings.SettingsViewModel
 import com.probob.ctrlphone.ui.splash.SplashViewModel
 import com.probob.ctrlphone.ui.workout.JumpingJackWorkoutViewModel
@@ -57,6 +58,12 @@ class ReplockViewModelFactory(
             }
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> {
                 SettingsViewModel(
+                    application = application,
+                    container = container
+                ) as T
+            }
+            modelClass.isAssignableFrom(EconomySettingsViewModel::class.java) -> {
+                EconomySettingsViewModel(
                     application = application,
                     container = container
                 ) as T

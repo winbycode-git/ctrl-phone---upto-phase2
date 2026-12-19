@@ -19,7 +19,21 @@ enum class TransactionType {
     EARN_WORKOUT,
     EXCHANGE_POINTS_TO_TIME,
     SPEND_UNLOCK,
+    EXPIRE_POINTS,
     SYSTEM_ADJUSTMENT
+}
+
+enum class PointLotStatus {
+    ACTIVE,
+    CONSUMED,
+    EXPIRED
+}
+
+enum class PendingWorkoutStatus {
+    IN_PROGRESS,
+    PENDING_SUBMIT,
+    COMPLETED,
+    DISCARDED
 }
 
 enum class SessionStatus {

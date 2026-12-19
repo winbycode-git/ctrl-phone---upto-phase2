@@ -140,6 +140,7 @@ fun PushUpWorkoutScreen(
                     returnButtonLabel = returnButtonLabel,
                     onReturn = onExit,
                     onWorkoutAgain = viewModel::resetToReadyPreview,
+                    onRetrySave = viewModel::retrySaveWorkout,
                 )
             }
             state.showSetupGuide -> {
@@ -1157,6 +1158,7 @@ private fun PushUpCompletionScreen(
     returnButtonLabel: String,
     onReturn: () -> Unit,
     onWorkoutAgain: () -> Unit,
+    onRetrySave: (() -> Unit)? = null,
 ) {
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
@@ -1247,6 +1249,15 @@ private fun PushUpCompletionScreen(
                     textAlign = TextAlign.Center,
                 )
 
+                if (summary.capNotice != null) {
+                    Text(
+                        text = summary.capNotice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ReplockColors.Warning,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
                 if (summary.errorMessage != null) {
                     Text(
                         text = summary.errorMessage,
@@ -1326,6 +1337,14 @@ private fun PushUpCompletionScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (summary.canRetrySave && onRetrySave != null) {
+                    ReplockPrimaryButton(
+                        text = "Retry Save",
+                        icon = ReplockIcons.Bolt,
+                        onClick = onRetrySave,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 ReplockPrimaryButton(
                     text = returnButtonLabel,
                     icon = ReplockIcons.Home,

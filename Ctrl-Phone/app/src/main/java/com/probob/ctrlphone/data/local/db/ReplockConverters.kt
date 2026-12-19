@@ -3,6 +3,8 @@ package com.probob.ctrlphone.data.local.db
 import androidx.room.TypeConverter
 import com.probob.ctrlphone.domain.exercise.ExerciseType
 import com.probob.ctrlphone.domain.model.CommitmentStatus
+import com.probob.ctrlphone.domain.model.PendingWorkoutStatus
+import com.probob.ctrlphone.domain.model.PointLotStatus
 import com.probob.ctrlphone.domain.model.SessionStatus
 import com.probob.ctrlphone.domain.model.TransactionType
 
@@ -38,5 +40,22 @@ class ReplockConverters {
     @TypeConverter
     fun toCommitmentStatus(value: String): CommitmentStatus {
         return CommitmentStatus.entries.firstOrNull { it.name == value } ?: CommitmentStatus.NOT_STARTED
+    }
+
+    @TypeConverter
+    fun fromPointLotStatus(value: PointLotStatus): String = value.name
+
+    @TypeConverter
+    fun toPointLotStatus(value: String): PointLotStatus {
+        return PointLotStatus.entries.firstOrNull { it.name == value } ?: PointLotStatus.ACTIVE
+    }
+
+    @TypeConverter
+    fun fromPendingWorkoutStatus(value: PendingWorkoutStatus): String = value.name
+
+    @TypeConverter
+    fun toPendingWorkoutStatus(value: String): PendingWorkoutStatus {
+        return PendingWorkoutStatus.entries.firstOrNull { it.name == value }
+            ?: PendingWorkoutStatus.DISCARDED
     }
 }

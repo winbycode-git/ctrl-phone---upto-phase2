@@ -60,6 +60,7 @@ class WorkoutSessionManagerAndEconomyTest {
             detector = PushUpRepStateMachine(),
             clock = { fakeClockMs },
             sessionKeyGenerator = { "test_pushup_key_1" },
+            monotonicClock = { fakeClockMs },
         )
 
         val started = manager.start()

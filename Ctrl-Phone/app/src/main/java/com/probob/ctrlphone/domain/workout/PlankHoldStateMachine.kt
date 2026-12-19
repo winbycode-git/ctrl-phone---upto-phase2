@@ -45,6 +45,13 @@ class PlankHoldStateMachine(
         lastValidPoseMs = 0L
     }
 
+    override fun onSessionPaused() {
+        // Prevent bridging hold duration across a pause/background gap.
+        lastValidHoldFrameMs = null
+        entryStableFrames = 0
+        recoveryFrames = 0
+    }
+
     override fun processFrame(
         frame: PoseFrame,
         isCountingActive: Boolean,

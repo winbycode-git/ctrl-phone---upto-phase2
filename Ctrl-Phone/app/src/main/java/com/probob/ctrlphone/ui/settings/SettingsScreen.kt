@@ -45,13 +45,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.probob.ctrlphone.domain.economy.EconomyConfig
 import com.probob.ctrlphone.domain.model.BlockingMethod
 import com.probob.ctrlphone.domain.model.CommitmentStatus
 import com.probob.ctrlphone.domain.model.GuardHealth
 import com.probob.ctrlphone.ui.components.EmergencyRecoveryDialog
 import com.probob.ctrlphone.ui.components.ReplockCard
 import com.probob.ctrlphone.ui.components.ReplockIcons
+import com.probob.ctrlphone.ui.components.ReplockPrimaryButton
 import com.probob.ctrlphone.ui.components.ReplockSecondaryButton
 import com.probob.ctrlphone.ui.components.ReplockStatusPill
 import com.probob.ctrlphone.ui.theme.ReplockColors
@@ -60,7 +60,8 @@ import com.probob.ctrlphone.ui.theme.ReplockTextStyles
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    onPreviewLockScreen: () -> Unit
+    onPreviewLockScreen: () -> Unit,
+    onOpenEconomySettings: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -318,14 +319,29 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
-                EconomySpecRow("Exchange Rate", "${EconomyConfig.POINTS_PER_MINUTE} pts = 1 minute")
-                EconomySpecRow("Daily Target", "${EconomyConfig.DAILY_POINT_GOAL} pts / day")
+                val expiryLabel = if (state.economySettings.pointExpiryDays == 0) {
+                    "Never expire"
+                } else {
+                    "${state.economySettings.pointExpiryDays} local days"
+                }
+                EconomySpecRow("Exchange Rate", "${state.economySettings.pointsPerMinute} pts = 1 minute")
+                EconomySpecRow("Daily Point Cap", "${state.economySettings.dailyPointCap} pts / day")
+                EconomySpecRow("Point Expiry", expiryLabel)
                 EconomySpecRow(
                     "30-Day Challenge",
                     "${state.commitment.completedDays}/${state.commitment.targetDays} days · ${state.commitment.status.label}"
                 )
 
                 Spacer(Modifier.height(12.dp))
+
+                ReplockPrimaryButton(
+                    text = "Configure Economy Rules",
+                    icon = ReplockIcons.Sliders,
+                    onClick = onOpenEconomySettings,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

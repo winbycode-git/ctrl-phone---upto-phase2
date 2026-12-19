@@ -5,12 +5,16 @@ import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.probob.ctrlphone.AppContainer
+import com.probob.ctrlphone.data.security.AndroidClockSource
+import com.probob.ctrlphone.domain.model.PendingWorkoutStatus
 import com.probob.ctrlphone.domain.workout.JumpingJackPhase
 import com.probob.ctrlphone.domain.workout.JumpingJackRepStateMachine
 import com.probob.ctrlphone.domain.workout.NormalizedPoseSkeleton
 import com.probob.ctrlphone.domain.workout.PoseFrame
 import com.probob.ctrlphone.domain.workout.PoseTrackingStatus
+import com.probob.ctrlphone.domain.workout.WorkoutSessionFinalSnapshot
 import com.probob.ctrlphone.domain.workout.WorkoutSessionManager
+import com.probob.ctrlphone.domain.workout.WorkoutSessionStage
 import com.probob.ctrlphone.domain.workout.WorkoutSessionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,6 +59,8 @@ class JumpingJackWorkoutViewModel(
 
     private val sessionManager = WorkoutSessionManager(
         detector = JumpingJackRepStateMachine(),
+        clock = AndroidClockSource::currentEpochMs,
+        monotonicClock = AndroidClockSource::monotonicElapsedMs,
     )
 
     private val _uiState = MutableStateFlow(
@@ -63,6 +69,7 @@ class JumpingJackWorkoutViewModel(
     val uiState: StateFlow<JumpingJackWorkoutUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var lastRetrySnapshot: WorkoutSessionFinalSnapshot? = null
 
     fun refreshCameraPermission() {
         val granted = hasCameraPermission(getApplication())
@@ -93,6 +100,7 @@ class JumpingJackWorkoutViewModel(
     }
 
     fun startWorkout() {
+        lastRetrySnapshot = null
         val sessionState = sessionManager.start()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
@@ -111,6 +119,9 @@ class JumpingJackWorkoutViewModel(
                 guidanceMessage = "Workout paused.",
             )
         }
+        viewModelScope.launch {
+            checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
+        }
     }
 
     fun resumeWorkout() {
@@ -125,6 +136,7 @@ class JumpingJackWorkoutViewModel(
     }
 
     fun onPoseFrame(frame: PoseFrame) {
+        val prevReps = _uiState.value.repCount
         val sessionState = sessionManager.processFrame(frame)
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
@@ -132,15 +144,32 @@ class JumpingJackWorkoutViewModel(
                 frameHeight = frame.imageHeight,
             )
         }
+        if (sessionState.detection.repCount > prevReps && sessionState.stage == WorkoutSessionStage.ACTIVE) {
+            viewModelScope.launch {
+                checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
+            }
+        }
     }
 
     fun endWorkout() {
         timerJob?.cancel()
         val snapshot = sessionManager.claimForCompletion() ?: return
-        _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
+        lastRetrySnapshot = snapshot
+        submitSnapshot(snapshot)
+    }
 
+    fun retrySaveWorkout() {
+        val snapshot = lastRetrySnapshot ?: sessionManager.getPendingRetrySnapshot() ?: return
+        submitSnapshot(snapshot)
+    }
+
+    private fun submitSnapshot(snapshot: WorkoutSessionFinalSnapshot) {
+        _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
         viewModelScope.launch {
             val summary = persistAndSummarizeWorkout(container, snapshot)
+            if (!summary.canRetrySave) {
+                lastRetrySnapshot = null
+            }
             val completedState = sessionManager.markCompleted()
             _uiState.update { current ->
                 current.fromSessionState(completedState).copy(
@@ -152,6 +181,7 @@ class JumpingJackWorkoutViewModel(
 
     fun resetToReadyPreview() {
         timerJob?.cancel()
+        lastRetrySnapshot = null
         val sessionState = sessionManager.resetToReadyPreview()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(

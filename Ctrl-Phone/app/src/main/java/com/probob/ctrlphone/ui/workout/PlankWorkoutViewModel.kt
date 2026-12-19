@@ -5,12 +5,16 @@ import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.probob.ctrlphone.AppContainer
+import com.probob.ctrlphone.data.security.AndroidClockSource
+import com.probob.ctrlphone.domain.model.PendingWorkoutStatus
 import com.probob.ctrlphone.domain.workout.NormalizedPoseSkeleton
 import com.probob.ctrlphone.domain.workout.PlankHoldStateMachine
 import com.probob.ctrlphone.domain.workout.PlankPhase
 import com.probob.ctrlphone.domain.workout.PoseFrame
 import com.probob.ctrlphone.domain.workout.PoseTrackingStatus
+import com.probob.ctrlphone.domain.workout.WorkoutSessionFinalSnapshot
 import com.probob.ctrlphone.domain.workout.WorkoutSessionManager
+import com.probob.ctrlphone.domain.workout.WorkoutSessionStage
 import com.probob.ctrlphone.domain.workout.WorkoutSessionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,6 +61,8 @@ class PlankWorkoutViewModel(
 
     private val sessionManager = WorkoutSessionManager(
         detector = PlankHoldStateMachine(),
+        clock = AndroidClockSource::currentEpochMs,
+        monotonicClock = AndroidClockSource::monotonicElapsedMs,
     )
 
     private val _uiState = MutableStateFlow(
@@ -65,6 +71,8 @@ class PlankWorkoutViewModel(
     val uiState: StateFlow<PlankWorkoutUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var lastRetrySnapshot: WorkoutSessionFinalSnapshot? = null
+    private var lastCheckpointedHoldSec: Int = 0
 
     fun refreshCameraPermission() {
         val granted = hasCameraPermission(getApplication())
@@ -95,6 +103,8 @@ class PlankWorkoutViewModel(
     }
 
     fun startWorkout() {
+        lastRetrySnapshot = null
+        lastCheckpointedHoldSec = 0
         val sessionState = sessionManager.start()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(
@@ -112,6 +122,9 @@ class PlankWorkoutViewModel(
             current.fromSessionState(sessionState).copy(
                 guidanceMessage = "Plank timer paused.",
             )
+        }
+        viewModelScope.launch {
+            checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
         }
     }
 
@@ -141,15 +154,34 @@ class PlankWorkoutViewModel(
                 updated
             }
         }
+        val holdSec = sessionState.detection.repCount
+        if (sessionState.stage == WorkoutSessionStage.ACTIVE && holdSec >= lastCheckpointedHoldSec + 5) {
+            lastCheckpointedHoldSec = holdSec
+            viewModelScope.launch {
+                checkpointWorkoutState(container, sessionState, PendingWorkoutStatus.IN_PROGRESS)
+            }
+        }
     }
 
     fun endWorkout() {
         timerJob?.cancel()
         val snapshot = sessionManager.claimForCompletion() ?: return
-        _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
+        lastRetrySnapshot = snapshot
+        submitSnapshot(snapshot)
+    }
 
+    fun retrySaveWorkout() {
+        val snapshot = lastRetrySnapshot ?: sessionManager.getPendingRetrySnapshot() ?: return
+        submitSnapshot(snapshot)
+    }
+
+    private fun submitSnapshot(snapshot: WorkoutSessionFinalSnapshot) {
+        _uiState.update { it.copy(lifecycleState = WorkoutLifecycleState.SAVING) }
         viewModelScope.launch {
             val summary = persistAndSummarizeWorkout(container, snapshot)
+            if (!summary.canRetrySave) {
+                lastRetrySnapshot = null
+            }
             val completedState = sessionManager.markCompleted()
             _uiState.update { current ->
                 current.fromSessionState(completedState).copy(
@@ -161,6 +193,8 @@ class PlankWorkoutViewModel(
 
     fun resetToReadyPreview() {
         timerJob?.cancel()
+        lastRetrySnapshot = null
+        lastCheckpointedHoldSec = 0
         val sessionState = sessionManager.resetToReadyPreview()
         _uiState.update { current ->
             current.fromSessionState(sessionState).copy(

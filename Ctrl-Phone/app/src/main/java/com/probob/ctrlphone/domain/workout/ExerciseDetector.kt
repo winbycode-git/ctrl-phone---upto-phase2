@@ -30,6 +30,9 @@ interface ExerciseDetector {
 
     fun resetSession()
 
+    /** Called when an active workout pauses so time-based detectors never bridge pause gaps. */
+    fun onSessionPaused() {}
+
     fun processFrame(
         frame: PoseFrame,
         isCountingActive: Boolean,

@@ -126,6 +126,7 @@ fun PlankWorkoutScreen(
                     returnButtonLabel = returnButtonLabel,
                     onReturn = onExit,
                     onWorkoutAgain = viewModel::resetToReadyPreview,
+                    onRetrySave = viewModel::retrySaveWorkout,
                 )
             }
             !state.hasCameraPermission -> {
